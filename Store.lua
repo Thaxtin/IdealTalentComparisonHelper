@@ -20,6 +20,12 @@ local function defaultsAccount()
         -- builds[classFile][buildID] = build (see Model.lua for the shape)
         builds = {},
         settings = {
+            -- Minimap button (house rule, 2026-12-05: hideable from the
+            -- addon's options; /itch is the way back in). Default shown.
+            showMinimapButton = true,
+            -- Minimap button position: degrees around the minimap rim
+            -- (0 = right, 90 = top, 180 = left, 270 = bottom).
+            minimapAngle = 135,
             -- Titan/minimap click assignment (settled defaults; user-changeable)
             clickTalents = "LeftButton",
             clickLegacy = "RightButton",
@@ -57,6 +63,13 @@ function S.Init()
     -- (live-verification skill) — never against hand-made fixtures only.
     S.db = IdealTalentComparisonHelperDB
     S.char = IdealTalentComparisonHelperCharDB
+    -- Fill-missing: keys added after a player's first save (e.g. the
+    -- minimap-button settings in 0.1.1) take their defaults instead of
+    -- reading back nil. Existing values are never overwritten.
+    if type(S.db.settings) ~= "table" then S.db.settings = {} end
+    for key, value in pairs(defaultsAccount().settings) do
+        if S.db.settings[key] == nil then S.db.settings[key] = value end
+    end
 end
 
 function S.Diag()
