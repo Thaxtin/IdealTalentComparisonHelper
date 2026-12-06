@@ -1,104 +1,142 @@
--- Ideal Talent Comparison Helper (ITCH) — Guide.lua
--- The locked guide build + Auto offer, for talents AND Legacy.
+-- Ideal Talent Comparison Helper — Guide.lua
+-- The locked-guide logic. A guide is a target build (the other panel's
+-- build, or a save). The guide is ADVISORY ONLY: it names the next point
+-- and highlights it. ITCH never spends points — no write API exists in
+-- this addon, by design (the write calls' argument shapes are unprobed).
 --
--- Settled behaviour (Jason, 2026-12-01/02):
---   * Lock: pin a build as the guide for this character + spec group.
---     A locked build is a REFERENCE even with Auto off.
---   * Auto On: ALSO locks the build. Auto Off: NEVER unlocks it.
---   * NOTHING pops up on level-up / point-earned. Ever. (Never in a
---     dungeon either.) The offer happens only when the player OPENS
---     the talent window with a point actually spendable.
---   * The offer places ONE point toward the guide, through the game's
---     own confirmation, then waits. (TF's follow-mode history: silently
---     auto-placing caused real incidents, twice — ask-first, always.)
---   * Auto only ever offers a point the game actually lets you spend —
---     the budget comes from the tree currency, never from level math,
---     so Legacy-granted early points are respected (gap 3.9).
---
--- DIVERGENCE (gap 3.1 — defined before any point is offered):
---   On window open, first check live ⊆ guide (Model.IsSubset).
---   * Subset: offer the next guide point (the first order step whose
---     live rank is below the guide rank).
---   * NOT a subset: NO point is offered. The player gets a plain notice:
---     "You've spent points outside this guide" + Keep guide / Update
---     guide to match what I have / Unlock. Guiding from a false premise
---     is the feature's worst failure; it is designed out here.
---   * Staged (uncommitted) changes present: stay silent (gap 3.6).
---   * In combat: stay silent.
---   * Order-less guide (hasOrder=false): a derived order is computed by
---     prerequisite-respecting fill and SHOWN as derived; if no legal
---     order exists, the build cannot be locked until fixed — explained,
---     not silently refused (gap 3.2).
---
--- LEGACY differences: no level anything. Auto offers the next point only
--- when a Legacy point has actually been EARNED and is spendable, and the
--- guide view shows real progress toward the next earning step in the
--- plan (Adapter.FetchLegacyProgress — e.g. "Tailoring 108/150").
+-- Settled rules:
+--   * Lock/Unlock is a state button; Auto is a separate state button.
+--   * Auto On auto-locks; Auto Off never unlocks.
+--   * Guide integrity first: if the live build is not a subset of the
+--     guide, ITCH says so plainly before showing any next point.
+--   * Nothing pops up on level-up. When the window is open and the
+--     character has unspent points, the next point is highlighted.
+--   * Level view (talents only): a level drives how many guide points
+--     are "reached"; guide talents beyond that grey out. Points model:
+--     one talent point per level from level 10 (the classic model —
+--     corroborated by Thaxtin's live build: level 34, 25 points).
+--     The Legacy "Talented" perk can shift a character's first point
+--     earlier; the slider is a planning view, not a promise.
 
-ITCH.Guide = {}
-local G = ITCH.Guide
+local _, ITCH = ...
+local Model = ITCH.Model
+local Store = ITCH.Store
 
-function G.OnLogin()
-    -- State itself lives in Store (per character + spec group); nothing
-    -- to compute until the talent window opens.
+local Guide = {}
+ITCH.Guide = Guide
+
+Guide.FIRST_POINT_LEVEL = 10
+
+function Guide.PointsAtLevel(level)
+    if not level or level < Guide.FIRST_POINT_LEVEL then return 0 end
+    return level - (Guide.FIRST_POINT_LEVEL - 1)
 end
 
-function G.State()
-    return ITCH.Store.GuideState(ITCH.Adapter.GetSpecGroup())
+-- Lock the given build as the guide target for a tab kind.
+function Guide.Lock(kind, build, sourceDesc)
+    Store.SetGuide(kind, {
+        locked = true,
+        auto = (Store.GetGuide(kind) and Store.GetGuide(kind).auto) or false,
+        sourceDesc = sourceDesc or build.label or "build",
+        build = Model.ToRecord(build),
+        level = Store.GetGuide(kind) and Store.GetGuide(kind).level or nil,
+    })
 end
 
--- Lock/Unlock button. Locking validates that a legal order exists (or
--- derives + discloses one). Returns true or false + reason.
-function G.SetLocked(build, locked)
-    local st = G.State()
-    if locked then
-        if not build.hasOrder and not build.derivedOrder then
-            -- TODO (build pass): derive order via prerequisite-respecting
-            -- fill over the live catalog; set build.derivedOrder = true.
-            return false, "This build doesn't record the order its points were taken in, and ITCH couldn't work out a legal order for it, so it can't be followed as a guide yet."
+function Guide.Unlock(kind)
+    local g = Store.GetGuide(kind)
+    if g then
+        g.locked = false
+        g.build = nil
+        Store.SetGuide(kind, g)
+    end
+end
+
+function Guide.IsLocked(kind)
+    local g = Store.GetGuide(kind)
+    return g and g.locked and g.build ~= nil or false
+end
+
+-- Auto On auto-locks (the caller supplies the build to lock when there
+-- is no target yet); Auto Off only flips the flag — it never unlocks.
+function Guide.SetAuto(kind, on, buildToLock, sourceDesc)
+    local g = Store.GetGuide(kind) or { locked = false, auto = false }
+    g.auto = on and true or false
+    Store.SetGuide(kind, g)
+    if on and not Guide.IsLocked(kind) and buildToLock then
+        Guide.Lock(kind, buildToLock, sourceDesc)
+        local g2 = Store.GetGuide(kind)
+        g2.auto = true
+        Store.SetGuide(kind, g2)
+    end
+end
+
+function Guide.IsAuto(kind)
+    local g = Store.GetGuide(kind)
+    return g and g.auto or false
+end
+
+function Guide.Target(kind)
+    local g = Store.GetGuide(kind)
+    if not g or not g.build then return nil end
+    return Model.FromRecord(g.build)
+end
+
+function Guide.SetLevel(kind, level)
+    local g = Store.GetGuide(kind) or { locked = false, auto = false }
+    g.level = level
+    Store.SetGuide(kind, g)
+end
+
+function Guide.GetLevel(kind, fallback)
+    local g = Store.GetGuide(kind)
+    return (g and g.level) or fallback
+end
+
+-- Full status of the guide against a live build.
+-- Returns {
+--   locked=, auto=, ok= (subset holds), divergence= (text|nil),
+--   matched=, total=, nextNode=, nextEntry=, complete= }
+function Guide.Status(kind, catalog, liveBuild)
+    local out = { locked = Guide.IsLocked(kind), auto = Guide.IsAuto(kind) }
+    if not out.locked then return out end
+    local guide = Guide.Target(kind)
+    out.guide = guide
+    local ok, nodeID, reason = Model.CheckSubset(catalog, liveBuild, guide)
+    out.ok = ok
+    if not ok then
+        out.divergence = reason
+        out.divergenceNode = nodeID
+    end
+    out.matched, out.total = Model.GuideProgress(liveBuild, guide)
+    if ok then
+        local nNode, nEntry = Model.NextGuidePoint(liveBuild, guide)
+        out.nextNode, out.nextEntry = nNode, nEntry
+        out.complete = (nNode == nil)
+    end
+    return out
+end
+
+-- Level view: the set of guide nodes greyed out at the given level —
+-- guide points placed after the level's allowance, in guide order.
+-- Returns a set { [nodeID] = true } of nodes not yet reached, and the
+-- allowance used.
+function Guide.GreyedAtLevel(catalog, guideBuild, level)
+    local allowance = Guide.PointsAtLevel(level)
+    local greyed, seen = {}, {}
+    local count = 0
+    for _, nodeID in ipairs(guideBuild.order or {}) do
+        count = count + 1
+        seen[nodeID] = true
+        if count > allowance then greyed[nodeID] = true end
+    end
+    -- Builds whose order is incomplete: any held node never counted is
+    -- treated as beyond the allowance only when the allowance is fully
+    -- used by ordered points.
+    if count >= allowance then
+        for nodeID in pairs(guideBuild.nodes) do
+            if not seen[nodeID] then greyed[nodeID] = true end
         end
-        st.buildID = build.id
-        st.locked = true
-    else
-        st.locked = false
-        st.auto = false -- unlocking clears the guide entirely; Auto with
-                        -- no guide is meaningless. (Auto Off alone never
-                        -- does this — see SetAuto.)
     end
-    return true
+    return greyed, allowance
 end
-
--- Auto On/Off button. The label literally reads "Auto On" / "Auto Off".
--- Auto On locks too; Auto Off never unlocks (settled asymmetry).
-function G.SetAuto(build, on)
-    local st = G.State()
-    if on then
-        local ok, err = G.SetLocked(build, true)
-        if not ok then return false, err end
-        st.auto = true
-    else
-        st.auto = false
-    end
-    return true
-end
-
--- Called when the game's talent window opens (event wiring is a
--- TODO-PROBE: the Forever talent-frame show event/hook). Returns an
--- offer { nodeID=, talentName= } or nil + reason-key for silence/notice.
-function G.CheckOffer(kind)
-    local st = G.State()
-    if not st.auto or not st.locked or not st.buildID then return nil, "noguide" end
-    if ITCH.Adapter.InCombat() then return nil, "combat" end
-    if ITCH.Adapter.HasStagedChanges() then return nil, "staged" end
-    -- Foundation stub: subset check + next-step selection land in the
-    -- Guide build pass, exactly per the header's state table.
-    return nil, "stub"
-end
-
--- The 4-state table every future change must preserve:
---   locked=F auto=F : no guide. Nothing offered, nothing shown as guide.
---   locked=T auto=F : guide is reference only. Next-point marker shown
---                     in ITCH's panes; no offer on window open.
---   locked=T auto=T : reference + offer on talent-window open (above).
---   locked=F auto=T : IMPOSSIBLE — SetAuto(true) locks first, and
---                     SetLocked(false) clears auto. Do not allow it.

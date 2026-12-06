@@ -1,596 +1,1178 @@
--- Ideal Talent Comparison Helper (ITCH) — UI.lua
--- The ITCH window.
+-- Ideal Talent Comparison Helper — UI.lua
+-- The window: tabs (Talents | Legacy | What's New | About), two build
+-- panels per tab, a compare block, the guide bar, popups for
+-- import/export/save/load. Every control drawn here is wired; features
+-- that don't exist in this build (Apply, trainer actions) are drawn
+-- nowhere.
 --
--- FOUNDATION RULE: no Ideal visual polish in this file yet — default
--- frames, default fonts, default buttons. Polish (matched buttons,
--- fonts, spacing, Ideal art) is the FINAL build pass, by Jason's
--- instruction (2026-12-02). If you are tempted to prettify, stop.
---
--- BUILD 0.2.0 — THE TWO-PANE WINDOW, everything on screen wired:
---   * LEFT pane (Live): the player's committed build as a talent TREE
---     (icons on the live grid, committed ranks) with its plain-English
---     summary under it. Display only — the tiles are not buttons.
---   * RIGHT pane (Sandbox): a copy of the live build on the same tree.
---     LEFT-click a talent to add a point, RIGHT-click to remove one,
---     SHIFT-click a choice talent to switch its choice. The game's own
---     talent frame uses left = add / right = remove, and so do we.
---     Every rule the game enforces is enforced here (budget, max rank,
---     row gates, prerequisite edges — Model.TryAddPoint /
---     TryRemovePoint); an illegal click changes nothing and says why
---     in the pane's status line.
---   * COMPARE block under both panes: what the sandbox would gain,
---     lose, or change versus the live build, per effect, with the real
---     numbers (Summary.DiffLines).
---   * The "Show the minimap button" tick box (house rule) stays at the
---     bottom of the window.
--- NOT in this build, and therefore NOT on screen (house rule: if it
--- can be clicked it works; if it doesn't work it isn't drawn): Apply,
--- Import/Export, Save, Lock/Auto, level slider, search, Legacy tab,
--- Titan controls. They arrive in their own phases, wired.
---
--- Layering: the window uses the DIALOG strata and raises on click, so
--- it sits ABOVE the game's own talent/Legacy windows instead of
--- opening underneath them (the 0.1.0 live-test failure).
+-- Layout discipline (the 0.2.0 lesson): each panel's tree region and
+-- summary region are separate frames at fixed offsets — the summary can
+-- never render under the tree. Expand grows the summary over the tree
+-- region on purpose, with the tree hidden and a Collapse button shown.
 
-ITCH.UI = {}
-local UI = ITCH.UI
+local _, ITCH = ...
+local Model = ITCH.Model
+local Summary = ITCH.Summary
+local Guide = ITCH.Guide
+local Store = ITCH.Store
+local IE = ITCH.ImportExport
 
-UI.currentTab = "talents"
+local UI = {}
+ITCH.UI = UI
 
--- Both panes of the talents tab. The left pane is the live build; the
--- right pane is its sandbox copy. Pane shape (side/mode/build) is the
--- one the foundation design settled on.
-UI.panes = {
-    talents = {
-        left = { side = "left", mode = "live", build = nil },
-        right = { side = "right", mode = "sandbox", build = nil },
-    },
-}
+local WIN_W, WIN_H = 1240, 790
+local PANEL_W, PANEL_H = 598, 468
+local TREE_Y, TREE_H = 64, 246        -- panel-relative
+local STATUS_Y = 314
+local SUMHEAD_Y = 336
+local SUM_Y, SUM_H = 358, 104
 
-local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
-
-local SANDBOX_HINT = "Left-click a talent to add a point, right-click to remove one. Shift-click a choice talent to switch its choice."
-local FALLBACK_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
-local TILE = 34          -- node tile size (px)
-local CELL_H = 44        -- grid cell height (px)
-local MAX_CELL_W = 46    -- grid cell width cap (px)
+UI.WIN_W, UI.WIN_H = WIN_W, WIN_H
+UI.PANEL_W, UI.PANEL_H = PANEL_W, PANEL_H
+UI.TREE_Y, UI.TREE_H = TREE_Y, TREE_H
+UI.SUM_Y, UI.SUM_H = SUM_Y, SUM_H
 
 -- ---------------------------------------------------------------------------
--- Construction
+-- Small builders. All anchoring is TOPLEFT->TOPLEFT with explicit sizes
+-- so layout is deterministic (and assertable headlessly).
 -- ---------------------------------------------------------------------------
+local function MakeFrame(parent, w, h, x, y)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(w, h)
+    f:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    return f
+end
+UI.MakeFrame = MakeFrame
 
--- One pane: header labels, tree area, summary scroll, (sandbox) status
--- line. Everything created here is wired before the window can show.
-local function buildPane(parent, pane, x)
-    local pf = CreateFrame("Frame", nil, parent)
-    pf:SetSize(566, 566)
-    pf:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -24)
-    pane.frame = pf
+local function MakeLabel(parent, text, x, y, template)
+    local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontNormal")
+    fs:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    fs:SetText(text or "")
+    return fs
+end
+UI.MakeLabel = MakeLabel
 
-    pane.modeLabel = pf:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    pane.modeLabel:SetPoint("TOPLEFT", pf, "TOPLEFT", 10, -4)
+local function MakeButton(parent, text, w, x, y, onClick)
+    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    b:SetSize(w, 20)
+    b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    b:SetText(text)
+    if onClick then b:SetScript("OnClick", onClick) end
+    return b
+end
+UI.MakeButton = MakeButton
 
-    pane.nameLabel = pf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    pane.nameLabel:SetPoint("TOPLEFT", pf, "TOPLEFT", 10, -20)
-    pane.nameLabel:SetText("(no build)")
+local function MakeScrollText(parent, w, h, x, y)
+    local scroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
+    scroll:SetSize(w, h)
+    scroll:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(w - 18, h)
+    scroll:SetScrollChild(content)
+    local text = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    text:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
+    text:SetWidth(w - 22)
+    text:SetJustifyH("LEFT")
+    text:SetWordWrap(true)
+    text:SetText("")
+    return { scroll = scroll, content = content, text = text, w = w, h = h }
+end
+UI.MakeScrollText = MakeScrollText
 
-    -- Point split per tree, e.g. "Affliction 10 · Demonology 15 ·
-    -- Destruction 0", with the tree names the client itself reported.
-    pane.splitLabel = pf:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    pane.splitLabel:SetPoint("TOPLEFT", pane.nameLabel, "BOTTOMLEFT", 0, -3)
-    pane.splitLabel:SetText("")
+local function SetScrollText(box, lines)
+    box.text:SetText(table.concat(lines or {}, "\n"))
+    local h = box.text:GetStringHeight() or box.h
+    box.content:SetSize(box.w - 18, math.max(h, box.h))
+    if box.scroll.UpdateScrollChildRect then box.scroll:UpdateScrollChildRect() end
+end
+UI.SetScrollText = SetScrollText
 
-    if pane.mode == "sandbox" then
-        pane.statusLabel = pf:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        pane.statusLabel:SetPoint("TOPLEFT", pane.splitLabel, "BOTTOMLEFT", 0, -3)
-        pane.statusLabel:SetPoint("RIGHT", pf, "RIGHT", -10, 0)
-        pane.statusLabel:SetJustifyH("LEFT")
-        pane.statusLabel:SetText(SANDBOX_HINT)
+-- ---------------------------------------------------------------------------
+-- Panel
+-- ---------------------------------------------------------------------------
+local Panel = {}
+Panel.__index = Panel
+UI.Panel = Panel
+
+function Panel.new(parent, kind, side, x, y)
+    local p = setmetatable({}, Panel)
+    p.kind, p.side = kind, side
+    p.catalog, p.build = nil, nil
+    p.undoStack = {}
+    p.status = ""
+    p.expanded = false
+    p.searchText = ""
+    p.tiles = {}
+    p.isGuideTarget = false
+
+    local f = MakeFrame(parent, PANEL_W, PANEL_H, x, y)
+    p.frame = f
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 16, edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+
+    p.titleLabel = MakeLabel(f, "", 10, -8)
+    p.subLabel = MakeLabel(f, "", 10, -26, "GameFontNormalSmall")
+
+    -- Button row (panel-relative y = -40)
+    local bx = 10
+    local function PB(text, w, fn)
+        local b = MakeButton(f, text, w, bx, -40, function() fn(p) end)
+        bx = bx + w + 4
+        return b
     end
+    p.copyBtn = PB(side == "left" and "Copy >" or "< Copy", 62, function(self)
+        local other = UI.GetOtherPanel(self)
+        if other and self.build then
+            other:SetBuild(Model.Clone(self.build), "sandbox")
+            other.status = "Copied from the " .. self.side .. " panel."
+            other:Refresh()
+        end
+    end)
+    p.liveBtn = PB("Live", 44, function(self) UI.LoadLiveInto(self) end)
+    p.importBtn = PB("Import", 56, function(self) UI.OpenImport(self) end)
+    p.exportBtn = PB("Export", 56, function(self) UI.OpenExport(self) end)
+    p.saveBtn = PB("Save", 46, function(self) UI.OpenSave(self) end)
+    p.loadBtn = PB("Load", 46, function(self) UI.OpenLoad(self) end)
+    p.guideBtn = PB("Guide", 52, function(self) UI.ToggleGuideFromPanel(self) end)
+    p.clearBtn = PB("Clear", 48, function(self)
+        if self:IsEditable() then
+            self:PushUndo()
+            self.build = Model.NewBuild("Sandbox", "sandbox")
+            self.status = "Cleared."
+            self:Refresh()
+        end
+    end)
+    p.undoBtn = PB("Undo", 46, function(self) self:Undo() end)
 
-    -- Tree area: the grid of node tiles + edge lines is built per
-    -- catalog by UI.RenderTrees.
-    local area = CreateFrame("Frame", nil, pf)
-    area:SetPoint("TOPLEFT", pf, "TOPLEFT", 2, -70)
-    area:SetSize(562, 282)
-    pane.treeArea = area
-    pane.tiles = {}
-    pane.edgeTextures = {}
-    pane.treeLabels = {}
+    -- Tree region: its own frame at a fixed rect.
+    p.treeRegion = MakeFrame(f, PANEL_W - 16, TREE_H, 8, -TREE_Y)
+    -- Status line
+    p.statusLabel = MakeLabel(f, "", 10, -STATUS_Y, "GameFontNormalSmall")
+    p.statusLabel:SetWidth(PANEL_W - 20)
+    p.statusLabel:SetWordWrap(true)
+    -- Summary header + expand
+    p.sumTitle = MakeLabel(f, "Summary", 10, -SUMHEAD_Y)
+    p.expandBtn = MakeButton(f, "Expand", 56, PANEL_W - 66, -SUMHEAD_Y, function()
+        p:SetExpanded(not p.expanded)
+    end)
+    -- Summary region: its own frame, below the tree region, always.
+    p.summaryRegion = MakeFrame(f, PANEL_W - 16, SUM_H, 8, -SUM_Y)
+    p.summaryBox = MakeScrollText(p.summaryRegion, PANEL_W - 16, SUM_H, 0, 0)
 
-    -- Summary block: one line per effect of the pane's build, real
-    -- numbers at the taken ranks; talents with no verified data say so
-    -- on their line. Scrollable.
-    local sum = CreateFrame("ScrollFrame", nil, pf, "UIPanelScrollFrameTemplate")
-    sum:SetPoint("TOPLEFT", pf, "TOPLEFT", 4, -360)
-    sum:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -30, 6)
-    local content = CreateFrame("Frame", nil, sum)
-    content:SetSize(520, 200)
-    sum:SetScrollChild(content)
-    pane.summary = sum
-    pane.summaryContent = content
-    pane.summaryText = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    pane.summaryText:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -2)
-    pane.summaryText:SetJustifyH("LEFT")
-    pane.summaryText:SetWidth(510)
+    return p
 end
 
-function UI.Build()
-    if UI.frame then return end
-    local f = CreateFrame("Frame", "ITCHMainFrame", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(1180, 730)
-    f:SetPoint("CENTER")
-    -- Above the game's talent/Legacy windows, and click-to-raise.
-    f:SetFrameStrata("DIALOG")
-    f:SetToplevel(true)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f:SetScript("OnMouseDown", function(self) self:Raise() end)
-    f:Hide()
-    UI.frame = f
-    -- Full name + version lead in the window title (house rules; the
-    -- IDLE/IRS panel-title pattern, so the player can always see which
-    -- build they're running). Guarded: the template's title field is
-    -- standard but not probe-verified here.
-    if f.TitleText and f.TitleText.SetText then
-        if ITCH.VERSION then
-            f.TitleText:SetText("Ideal Talent Comparison Helper " .. ITCH.VERSION)
-        else
-            f.TitleText:SetText("Ideal Talent Comparison Helper")
-        end
+function Panel:IsEditable()
+    return self.build ~= nil and self.build.source ~= "live"
+end
+
+function Panel:PushUndo()
+    if not self.build then return end
+    self.undoStack[#self.undoStack + 1] = Model.Clone(self.build)
+    if #self.undoStack > 50 then table.remove(self.undoStack, 1) end
+end
+
+function Panel:Undo()
+    local prev = table.remove(self.undoStack)
+    if prev then
+        self.build = prev
+        self.status = "Undone."
+    else
+        self.status = "Nothing to undo."
     end
+    self:Refresh()
+end
 
-    buildPane(f, UI.panes.talents.left, 12)
-    buildPane(f, UI.panes.talents.right, 602)
+function Panel:SetBuild(build, sourceIfNew)
+    if sourceIfNew and build.source == nil then build.source = sourceIfNew end
+    self.build = build
+    self.undoStack = {}
+    if self.isGuideTarget and not Guide.IsLocked(self.kind) then
+        self.isGuideTarget = false
+    end
+end
 
-    -- Compare block: full width under both panes.
-    local cmp = CreateFrame("Frame", nil, f)
-    cmp:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -600)
-    cmp:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 32)
-    UI.compareFrame = cmp
-    local cmpTitle = cmp:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    cmpTitle:SetPoint("TOPLEFT", cmp, "TOPLEFT", 2, -2)
-    cmpTitle:SetText("Compare — sandbox vs your live build")
-    local cscroll = CreateFrame("ScrollFrame", nil, cmp, "UIPanelScrollFrameTemplate")
-    cscroll:SetPoint("TOPLEFT", cmp, "TOPLEFT", 0, -20)
-    cscroll:SetPoint("BOTTOMRIGHT", cmp, "BOTTOMRIGHT", -24, 0)
-    local ccontent = CreateFrame("Frame", nil, cscroll)
-    ccontent:SetSize(1100, 80)
-    cscroll:SetScrollChild(ccontent)
-    UI.compareContent = ccontent
-    UI.compareText = ccontent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    UI.compareText:SetPoint("TOPLEFT", ccontent, "TOPLEFT", 2, -2)
-    UI.compareText:SetJustifyH("LEFT")
-    UI.compareText:SetWidth(1090)
-    UI.compareText:SetText("")
-
-    -- "Show the minimap button" tick box (house rule, 2026-12-05).
-    -- There is no options panel yet, so the tick box lives at the
-    -- bottom of this window; it moves to the options panel when one
-    -- exists. Persisted in account settings; default shown.
-    local check = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-    check:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 6)
-    check:SetChecked(ITCH.Store.db.settings.showMinimapButton ~= false)
-    check:SetScript("OnClick", function(self)
-        ITCH.Store.db.settings.showMinimapButton = self:GetChecked() and true or false
-        ITCH.Minimap.ApplyVisibility()
-    end)
-    local checkLabel = check:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    checkLabel:SetPoint("LEFT", check, "RIGHT", 2, 0)
-    checkLabel:SetText("Show the minimap button")
-    UI.minimapCheck = check
-
-    -- The frame starts HIDDEN: the window opens on /itch (or a minimap
-    -- click), never uninvited at login.
+function Panel:SetExpanded(on)
+    self.expanded = on
+    if on then
+        self.treeRegion:Hide()
+        self.summaryRegion:SetSize(PANEL_W - 16, SUM_H + TREE_H + (SUM_Y - TREE_Y - TREE_H))
+        self.summaryRegion:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 8, -TREE_Y)
+        self.summaryBox.scroll:SetSize(PANEL_W - 16, SUM_H + TREE_H + (SUM_Y - TREE_Y - TREE_H))
+        self.expandBtn:SetText("Collapse")
+    else
+        self.treeRegion:Show()
+        self.summaryRegion:SetSize(PANEL_W - 16, SUM_H)
+        self.summaryRegion:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 8, -SUM_Y)
+        self.summaryBox.scroll:SetSize(PANEL_W - 16, SUM_H)
+        self.expandBtn:SetText("Expand")
+    end
+    self:RefreshSummary()
 end
 
 -- ---------------------------------------------------------------------------
 -- Tree rendering
 -- ---------------------------------------------------------------------------
+local CELL_W, CELL_H = 52, 58
 
--- Grid geometry for one tree: unique posX values become columns,
--- unique posY values become rows (zTalentPlanner snaps the same raw
--- positions to a grid). Returns { cols=, rows=, colOf=, rowOf= }.
-local function treeGrid(tree)
-    local xs, ys = {}, {}
-    local seenX, seenY = {}, {}
-    for _, node in pairs(tree.nodes or {}) do
-        if node.posX and not seenX[node.posX] then
-            seenX[node.posX] = true
-            xs[#xs + 1] = node.posX
-        end
-        if node.posY and not seenY[node.posY] then
-            seenY[node.posY] = true
-            ys[#ys + 1] = node.posY
-        end
-    end
-    table.sort(xs)
-    table.sort(ys)
-    local colOf, rowOf = {}, {}
-    for i, x in ipairs(xs) do colOf[x] = i end
-    for i, y in ipairs(ys) do rowOf[y] = i end
-    return { cols = #xs, rows = #ys, colOf = colOf, rowOf = rowOf }
-end
-
--- The entry a tile currently represents: the build's chosen entry when
--- ranked, else the pane's remembered choice selection, else the first.
-local function tileEntry(pane, node)
-    local r = pane.build and pane.build.ranks[node.id]
-    if r and r.entry and node.entries[r.entry] then return r.entry end
-    local sel = pane.choiceSel and pane.choiceSel[node.id]
-    if sel and node.entries[sel] then return sel end
-    return node.entryIDs and node.entryIDs[1] or nil
-end
-
--- Tooltip for a tile: name, rank, and the talent's summary lines at
--- the rank a click would produce (current rank, or rank 1 when the
--- talent is unranked — what the next point buys).
-local function tileTooltip(pane, node)
-    local entryID = tileEntry(pane, node)
-    local entry = entryID and node.entries[entryID] or nil
-    local name = (entry and entry.name) or node.name or "Unknown talent"
-    local r = pane.build and pane.build.ranks[node.id]
-    local rank = r and r.rank or 0
-    local maxRank = (entry and entry.maxRank) or node.maxRank or 0
-    GameTooltip:SetOwner(pane.tiles[node.id].frame, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(name)
-    GameTooltip:AddLine(string.format("Rank %d/%d", rank, maxRank))
-    if pane.build and UI.catalog then
-        local scratch = ITCH.Model.NewBuild("talents",
-            pane.build.classFile, "Tooltip")
-        scratch.ranks[node.id] = {
-            entry = entryID, rank = rank > 0 and rank or 1,
-        }
-        local db = ITCH.EffectDB[pane.build.classFile or ""]
-        for _, line in ipairs(ITCH.Summary.BuildLines(
-            scratch, UI.catalog, db)) do
-            GameTooltip:AddLine(line.text)
-        end
-    end
-    if pane.mode == "sandbox" then
-        GameTooltip:AddLine("Left-click: add a point. Right-click: remove one.")
-        if node.isChoice then
-            GameTooltip:AddLine("Shift-click: switch this talent's choice.")
-        end
-    end
-    GameTooltip:Show()
-end
-
--- A sandbox click on a node tile. button is "LeftButton"/"RightButton"
--- (the game's own talent-frame scheme). Failures change nothing and
--- land in the pane's status line.
-local function onTileClick(pane, nodeID, button)
-    local node = UI.catalog and UI.catalog.nodeByID[nodeID]
-    if not node or not pane.build then return end
-    local ok, reason
-    if button == "RightButton" then
-        ok, reason = ITCH.Model.TryRemovePoint(pane.build, UI.catalog, nodeID)
-    elseif IsShiftKeyDown and IsShiftKeyDown() and node.isChoice then
-        -- Switch the choice: the other entry. Ranked -> Model switch
-        -- (same rank, validated); unranked -> just remember the pick.
-        local current = tileEntry(pane, node)
-        local other = nil
-        for _, entryID in ipairs(node.entryIDs or {}) do
-            if entryID ~= current then other = entryID break end
-        end
-        if other then
-            local r = pane.build.ranks[nodeID]
-            if r and (r.rank or 0) > 0 then
-                ok, reason = ITCH.Model.TryAddPoint(
-                    pane.build, UI.catalog, nodeID, other, UI.budget)
-            else
-                pane.choiceSel = pane.choiceSel or {}
-                pane.choiceSel[nodeID] = other
-                ok = true
+local function TileTooltip(panel, node)
+    return function(self)
+        local build = panel.build
+        local pick = build and build.nodes[node.ID]
+        local rank = pick and pick.rank or 0
+        local entry = pick and node.entryByID[pick.entry] or node.entries[1]
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine((entry and entry.name) or "Talent")
+        GameTooltip:AddLine(string.format("Rank %d/%d", rank,
+            (entry and entry.maxRanks) or node.maxRanks or 0), 1, 1, 1)
+        -- This node's own summary lines, from the panel's build.
+        if build and rank > 0 then
+            local one = Model.NewBuild("x", "sandbox")
+            one.nodes[node.ID] = { entry = pick.entry, rank = rank }
+            for _, line in ipairs(Summary.BuildLines(panel.catalog, one)) do
+                GameTooltip:AddLine(line.text, 0.9, 0.9, 0.9, true)
             end
-        else
-            ok, reason = false, "That talent has no other choice."
         end
-    else
-        ok, reason = ITCH.Model.TryAddPoint(pane.build, UI.catalog,
-            nodeID, tileEntry(pane, node), UI.budget)
+        if panel:IsEditable() then
+            GameTooltip:AddLine("Left-click: add a point · Right-click: remove", 0.7, 0.7, 0.7)
+            if #node.entries > 1 then
+                GameTooltip:AddLine("Shift-click: switch the choice", 0.7, 0.7, 0.7)
+            end
+        end
+        GameTooltip:Show()
     end
-    if pane.statusLabel then
-        pane.statusLabel:SetText(ok and SANDBOX_HINT or reason or "")
-    end
-    UI.RefreshAll()
 end
 
--- (Re)build a pane's tiles + edge lines for the current catalog, then
--- refresh their state. Rebuilds only when the catalog object changes;
--- rank/entry state is refreshed separately on every pane refresh.
-function UI.RenderTrees(pane)
-    if not UI.catalog or not pane.treeArea then return end
-    if pane.renderedCatalog == UI.catalog and pane.tiles
-        and next(pane.tiles) then
-        UI.RefreshTiles(pane)
-        return
+function Panel:RenderTree()
+    local region = self.treeRegion
+    for _, tile in pairs(self.tiles) do tile:Hide() end
+    self.tiles = {}
+    if self.edgeTextures then
+        for _, t in ipairs(self.edgeTextures) do t:Hide() end
     end
-    -- Clear the previous catalog's widgets.
-    for _, tile in pairs(pane.tiles or {}) do
-        if tile.frame and tile.frame.Hide then tile.frame:Hide() end
+    self.edgeTextures = {}
+    if not self.catalog or not self.build then return end
+    local catalog, build = self.catalog, self.build
+
+    -- Guide overlays for this panel.
+    local guideStatus = UI.guideStatus[self.kind]
+    local nextNode = nil
+    if guideStatus and guideStatus.ok and self.build.source == "live" then
+        nextNode = guideStatus.nextNode
     end
-    for _, tex in ipairs(pane.edgeTextures or {}) do
-        if tex.Hide then tex:Hide() end
+    local greyed = {}
+    if self.isGuideTarget and Guide.IsLocked(self.kind) then
+        local level = Guide.GetLevel(self.kind, ITCH.Adapter.PlayerLevel())
+        greyed = Guide.GreyedAtLevel(catalog, build, level)
     end
-    for _, label in ipairs(pane.treeLabels or {}) do
-        if label.Hide then label:Hide() end
-    end
-    pane.tiles, pane.edgeTextures, pane.treeLabels = {}, {}, {}
-    pane.renderedCatalog = UI.catalog
 
-    local area = pane.treeArea
-    local areaW = 562
-    local trees = UI.catalog.trees or {}
-    local colW = math.floor(areaW / math.max(#trees, 1))
-    -- Node centers (treeArea space, y down from the top) for edges.
-    local centers = {}
-
-    for treeIndex, tree in ipairs(trees) do
-        local grid = treeGrid(tree)
-        local cellW = math.min(MAX_CELL_W,
-            math.floor(colW / math.max(grid.cols, 1)))
-        local gridW = cellW * grid.cols
-        local originX = (treeIndex - 1) * colW
-            + math.floor((colW - gridW) / 2)
-        local originY = 20
-
-        local label = area:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        label:SetPoint("TOPLEFT", area, "TOPLEFT",
-            (treeIndex - 1) * colW, -2)
-        label:SetWidth(colW)
-        label:SetJustifyH("CENTER")
-        label:SetText(tree.name or ("Tree " .. treeIndex))
-        pane.treeLabels[#pane.treeLabels + 1] = label
-
-        local ids = {}
-        for nodeID in pairs(tree.nodes or {}) do ids[#ids + 1] = nodeID end
-        table.sort(ids)
-        for _, nodeID in ipairs(ids) do
-            local node = tree.nodes[nodeID]
-            local col = grid.colOf[node.posX] or 1
-            local row = grid.rowOf[node.posY] or 1
-            local cx = originX + (col - 0.5) * cellW
-            local cy = originY + (row - 0.5) * CELL_H
-            centers[nodeID] = { x = cx, y = cy }
-
-            local tile
-            if pane.mode == "sandbox" then
-                tile = CreateFrame("Button", nil, area)
-                tile:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-                tile:SetScript("OnClick", function(_, btn)
-                    onTileClick(pane, nodeID, btn)
-                end)
-            else
-                -- Live tiles are display only: mouse for the tooltip,
-                -- never a click target.
-                tile = CreateFrame("Frame", nil, area)
-                tile:EnableMouse(true)
+    -- Lay out groups side by side; rows/cols from unique posY/posX.
+    local groupX = {}
+    local x = 0
+    local totalCols = 0
+    local colIndex, rowIndex = {}, {}
+    for gi, group in ipairs(catalog.groups) do
+        groupX[gi] = x
+        local xs, ys = {}, {}
+        local seenX, seenY = {}, {}
+        for _, nodeID in ipairs(catalog.nodeOrder) do
+            local node = catalog.nodes[nodeID]
+            if node.groupIndex == gi then
+                if not seenX[node.posX] then seenX[node.posX] = true xs[#xs + 1] = node.posX end
+                if not seenY[node.posY] then seenY[node.posY] = true ys[#ys + 1] = node.posY end
             end
-            tile:SetSize(TILE, TILE)
-            tile:SetPoint("CENTER", area, "TOPLEFT", cx, -cy)
-            local icon = tile:CreateTexture(nil, "ARTWORK")
-            icon:SetAllPoints(tile)
-            local rankText = tile:CreateFontString(nil, "OVERLAY",
-                "GameFontNormalSmall")
-            rankText:SetPoint("BOTTOMRIGHT", tile, "BOTTOMRIGHT", 2, -2)
-            tile:SetScript("OnEnter", function() tileTooltip(pane, node) end)
-            tile:SetScript("OnLeave", function() GameTooltip:Hide() end)
-            pane.tiles[nodeID] = {
-                frame = tile, icon = icon, rankText = rankText,
-            }
         end
+        table.sort(xs) table.sort(ys)
+        colIndex[gi], rowIndex[gi] = {}, {}
+        for i, v in ipairs(xs) do colIndex[gi][v] = i - 1 end
+        for i, v in ipairs(ys) do rowIndex[gi][v] = i - 1 end
+        x = x + #xs * CELL_W + 10
+        totalCols = totalCols + #xs
     end
 
-    -- Prerequisite edges (parent -> child), drawn under the tiles.
-    for _, node in pairs(UI.catalog.nodeByID or {}) do
-        for _, edge in ipairs(node.edges or {}) do
-            local a, b = centers[node.id], centers[edge.to]
+    self.groupLabels = self.groupLabels or {}
+    for _, l in ipairs(self.groupLabels) do l:Hide() end
+    for gi, group in ipairs(catalog.groups) do
+        local label = self.groupLabels[gi]
+        if not label then
+            label = region:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            self.groupLabels[gi] = label
+        end
+        label:SetPoint("TOPLEFT", region, "TOPLEFT", groupX[gi] + 2, 0)
+        label:SetText(group.name)
+        label:Show()
+    end
+
+    local tileCenter = {}
+    for _, nodeID in ipairs(catalog.nodeOrder) do
+        local node = catalog.nodes[nodeID]
+        local gi = node.groupIndex
+        local tx = groupX[gi] + (colIndex[gi][node.posX] or 0) * CELL_W
+        local ty = -16 - (rowIndex[gi][node.posY] or 0) * CELL_H
+        local tile = CreateFrame("Button", nil, region)
+        tile:SetSize(40, 40)
+        tile:SetPoint("TOPLEFT", region, "TOPLEFT", tx + 4, ty)
+        tile:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        local icon = tile:CreateTexture(nil, "ARTWORK")
+        icon:SetAllPoints(tile)
+        local entry = build.nodes[nodeID] and node.entryByID[build.nodes[nodeID].entry]
+            or node.entries[1]
+        if entry and entry.icon then icon:SetTexture(entry.icon) end
+        tile.icon = icon
+        local rankText = tile:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        rankText:SetPoint("TOPLEFT", tile, "TOPLEFT", 0, -42)
+        rankText:SetWidth(40)
+        rankText:SetJustifyH("CENTER")
+        tile.rankText = rankText
+        local hl = tile:CreateTexture(nil, "OVERLAY")
+        hl:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        hl:SetAllPoints(tile)
+        hl:Hide()
+        tile.highlight = hl
+        tile:SetScript("OnEnter", TileTooltip(self, node))
+        tile:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        local panel = self
+        tile:SetScript("OnClick", function(_, button)
+            panel:OnTileClick(node, button)
+        end)
+        self.tiles[nodeID] = tile
+        tileCenter[nodeID] = { x = tx + 24, y = -(ty) + 20 }
+        self:UpdateTile(node)
+        if greyed[nodeID] then
+            icon:SetVertexColor(0.35, 0.35, 0.35)
+            icon:SetDesaturated(true)
+        end
+        if nextNode == nodeID then hl:Show() end
+    end
+
+    -- Edge lines (cosmetic connectors parent -> child).
+    for _, nodeID in ipairs(catalog.nodeOrder) do
+        local node = catalog.nodes[nodeID]
+        for _, edge in ipairs(node.edges) do
+            local a, b = tileCenter[nodeID], tileCenter[edge.target]
             if a and b then
-                local tex = area:CreateTexture(nil, "BACKGROUND")
-                tex:SetTexture("Interface\\Buttons\\WHITE8X8")
-                tex:SetVertexColor(0.55, 0.55, 0.55, 0.8)
+                local tex = region:CreateTexture(nil, "BACKGROUND")
                 local dx, dy = b.x - a.x, b.y - a.y
                 local len = math.sqrt(dx * dx + dy * dy)
-                if len > 0 then
-                    tex:SetSize(len, 2)
-                    tex:SetPoint("CENTER", area, "TOPLEFT",
-                        (a.x + b.x) / 2, -(a.y + b.y) / 2)
-                    if tex.SetRotation then
-                        tex:SetRotation(atan2(-dy, dx))
+                tex:SetTexture("Interface\\Buttons\\WHITE8x8")
+                tex:SetVertexColor(0.6, 0.6, 0.6, 0.7)
+                tex:SetSize(len, 2)
+                tex:SetPoint("CENTER", region, "TOPLEFT", (a.x + b.x) / 2, -(a.y + b.y) / 2)
+                if tex.SetRotation then
+                    tex:SetRotation(math.atan2(dy, dx))
+                end
+                self.edgeTextures[#self.edgeTextures + 1] = tex
+            end
+        end
+    end
+end
+
+function Panel:UpdateTile(node)
+    local tile = self.tiles[node.ID]
+    if not tile then return end
+    local pick = self.build.nodes[node.ID]
+    local rank = pick and pick.rank or 0
+    local entry = pick and node.entryByID[pick.entry] or node.entries[1]
+    if entry and entry.icon then tile.icon:SetTexture(entry.icon) end
+    tile.rankText:SetText(string.format("%d/%d", rank,
+        (entry and entry.maxRanks) or node.maxRanks or 0))
+    if rank <= 0 then
+        tile.icon:SetDesaturated(true)
+        tile.icon:SetVertexColor(0.55, 0.55, 0.55)
+    else
+        tile.icon:SetDesaturated(false)
+        tile.icon:SetVertexColor(1, 1, 1)
+    end
+    -- Search highlight: matching talent names get a visible marker.
+    local q = self.searchText
+    if q and q ~= "" and entry and entry.name
+        and entry.name:lower():find(q, 1, true) then
+        tile.highlight:Show()
+    end
+end
+
+function Panel:OnTileClick(node, button)
+    if not self:IsEditable() then
+        self.status = "That panel holds your live build — copy it to the other panel to plan changes."
+        self:Refresh()
+        return
+    end
+    local shift = IsShiftKeyDown and IsShiftKeyDown()
+    if shift and #node.entries > 1 then
+        local pick = self.build.nodes[node.ID]
+        local current = pick and pick.entry or Model.EntryForAdd(self.build, node)
+        local nextEntry = nil
+        for i, e in ipairs(node.entries) do
+            if e.entryID == current then
+                nextEntry = node.entries[(i % #node.entries) + 1]
+                break
+            end
+        end
+        self:PushUndo()
+        local ok, reason = Model.TrySwitchChoice(self.catalog, self.build, node.ID,
+            nextEntry and nextEntry.entryID)
+        if not ok then
+            table.remove(self.undoStack)
+            self.status = reason
+        else
+            self.status = "Choice switched: " .. (nextEntry.name or "")
+        end
+        self:Refresh()
+        return
+    end
+    if button == "RightButton" then
+        self:PushUndo()
+        local ok, reason = Model.TryRemovePoint(self.catalog, self.build, node.ID)
+        if not ok then
+            table.remove(self.undoStack)
+            self.status = reason
+        else
+            self.status = ""
+        end
+    else
+        self:PushUndo()
+        local ok, reason = Model.TryAddPoint(self.catalog, self.build, node.ID,
+            Model.EntryForAdd(self.build, node))
+        if not ok then
+            table.remove(self.undoStack)
+            self.status = reason
+        else
+            self.status = ""
+        end
+    end
+    self:Refresh()
+end
+
+-- ---------------------------------------------------------------------------
+-- Panel refresh
+-- ---------------------------------------------------------------------------
+function Panel:RefreshSummary()
+    if not self.catalog or not self.build then
+        SetScrollText(self.summaryBox, { "No build loaded." })
+        return
+    end
+    local lines = Summary.BuildLines(self.catalog, self.build)
+    self.summaryLines = lines
+    local texts = {}
+    local q = self.searchText
+    for _, line in ipairs(lines) do
+        local t = line.text
+        if q and q ~= "" and t:lower():find(q, 1, true) then
+            t = "|cffffff00>> " .. t .. "|r"
+        end
+        texts[#texts + 1] = t
+    end
+    if #texts == 0 then texts[1] = "No points placed — nothing to summarise." end
+    SetScrollText(self.summaryBox, texts)
+end
+
+function Panel:Refresh()
+    if not self.build then
+        self.titleLabel:SetText("")
+        self.subLabel:SetText("")
+        return
+    end
+    local srcNames = {
+        live = "Live", sandbox = "Sandbox", imported = "Imported", saved = "Saved",
+    }
+    self.titleLabel:SetText(self.build.label or "")
+    local placed = Model.PointsPlaced(self.build)
+    local split = Model.SplitString(self.build, self.catalog)
+    local orderNote = self.build.orderDerived and " · point order derived" or ""
+    self.subLabel:SetText(string.format("%s · %d points placed · %s%s",
+        srcNames[self.build.source] or self.build.source or "",
+        placed, split, orderNote))
+    self.statusLabel:SetText(self.status or "")
+    self.guideBtn:SetText(self.isGuideTarget and "Guide: set" or "Guide")
+    self:RenderTree()
+    self:RefreshSummary()
+    UI.RefreshCompare(self.kind)
+    UI.RefreshGuideBar(self.kind)
+end
+
+function UI.GetOtherPanel(panel)
+    local page = UI.pages[panel.kind]
+    if not page then return nil end
+    return panel.side == "left" and page.right or page.left
+end
+
+-- ---------------------------------------------------------------------------
+-- Live loading
+-- ---------------------------------------------------------------------------
+function UI.FetchCatalog(kind)
+    if kind == "legacy" then
+        return ITCH.Adapter.FetchLegacyCatalog()
+    end
+    return ITCH.Adapter.FetchClassCatalog()
+end
+
+function UI.LoadLiveInto(panel)
+    local catalog, err = UI.FetchCatalog(panel.kind)
+    if not catalog then
+        panel.status = "Couldn't read your " ..
+            (panel.kind == "legacy" and "Legacy trees" or "talents") .. ": " .. (err or "")
+        panel:Refresh()
+        return false
+    end
+    panel.catalog = catalog
+    panel:SetBuild(Model.BuildFromCatalog(catalog,
+        panel.kind == "legacy" and "Live Legacy" or "Live"))
+    panel.isGuideTarget = false
+    panel.status = ""
+    panel:Refresh()
+    return true
+end
+
+-- Keep both panels of a page on the same catalog (the tree is the same;
+-- only the builds differ).
+function UI.ShareCatalog(page, catalog)
+    page.left.catalog = catalog
+    page.right.catalog = catalog
+end
+
+-- ---------------------------------------------------------------------------
+-- Import / export / save / load — logic first (the popups call these).
+-- ---------------------------------------------------------------------------
+function UI.ImportInto(panel, text)
+    if not panel.catalog then
+        panel.status = "Load a build first so ITCH knows the tree."
+        panel:Refresh()
+        return false
+    end
+    local build, noteOrErr = IE.Parse(text, panel.catalog)
+    if not build then
+        panel.status = "Import refused: " .. (noteOrErr or "unreadable string")
+        panel:Refresh()
+        return false, noteOrErr
+    end
+    panel:PushUndo()
+    panel:SetBuild(build)
+    panel.status = "Imported." .. (noteOrErr and (" Note: " .. noteOrErr .. ".") or "")
+    panel:Refresh()
+    return true
+end
+
+function UI.ExportFrom(panel, format)
+    if not panel.catalog or not panel.build then
+        return nil, "no build in this panel"
+    end
+    if format == "gamestring" then
+        -- The game's string is generated by the game itself and only
+        -- exists for the live configuration.
+        if panel.build.source ~= "live" then
+            return nil, "the game's own string can only be made from your live build — it is generated by the game"
+        end
+        local s = ITCH.Adapter.GameExportString(panel.catalog.configID)
+        if not s then return nil, "the game didn't return a build string" end
+        return s
+    end
+    return IE.Encode(format, panel.catalog, panel.build)
+end
+
+function UI.SavePanel(panel, name)
+    if not panel.build then return false, "no build in this panel" end
+    name = (name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then
+        name = Model.AutoName(panel.build, panel.catalog, "Saved")
+    end
+    local rec = Model.ToRecord(panel.build)
+    local ok = Store.SaveBuild(panel.kind, panel.catalog.classFile, name, rec)
+    if ok then
+        panel.status = "Saved as \"" .. name .. "\"."
+        panel:Refresh()
+    end
+    return ok, name
+end
+
+function UI.LoadSaveInto(panel, name, asGuide)
+    local rec = Store.GetSave(panel.kind, panel.catalog.classFile, name)
+    if not rec then
+        panel.status = "That save no longer exists."
+        panel:Refresh()
+        return false
+    end
+    local build = Model.FromRecord(rec, name)
+    local ok, reason = Model.Validate(panel.catalog, build)
+    if not ok then
+        panel.status = "That save doesn't fit this tree anymore: " .. reason
+        panel:Refresh()
+        return false
+    end
+    if asGuide then
+        Guide.Lock(panel.kind, build, "save \"" .. name .. "\"")
+        panel.status = "Save \"" .. name .. "\" locked as the guide."
+    else
+        panel:PushUndo()
+        panel:SetBuild(build)
+        panel.status = "Loaded save \"" .. name .. "\"."
+    end
+    panel:Refresh()
+    UI.RefreshAll(panel.kind)
+    return true
+end
+
+-- ---------------------------------------------------------------------------
+-- Guide wiring
+-- ---------------------------------------------------------------------------
+UI.guideStatus = { talents = nil, legacy = nil }
+
+function UI.ToggleGuideFromPanel(panel)
+    if Guide.IsLocked(panel.kind) and panel.isGuideTarget then
+        Guide.Unlock(panel.kind)
+        panel.isGuideTarget = false
+        panel.status = "Guide unlocked."
+    else
+        if not panel.build then return end
+        Guide.Lock(panel.kind, panel.build,
+            (panel.build.label or "build") .. " (" .. panel.side .. " panel)")
+        local other = UI.GetOtherPanel(panel)
+        if other then other.isGuideTarget = false end
+        panel.isGuideTarget = true
+        panel.status = "Locked as the guide target."
+    end
+    panel:Refresh()
+    UI.RefreshAll(panel.kind)
+end
+
+function UI.RefreshGuide(kind)
+    local page = UI.pages[kind]
+    if not page then return end
+    -- The live build for status: whichever panel currently holds it.
+    local livePanel = nil
+    for _, p in ipairs({ page.left, page.right }) do
+        if p.build and p.build.source == "live" then livePanel = p break end
+    end
+    if not livePanel or not livePanel.catalog then
+        UI.guideStatus[kind] = nil
+        return
+    end
+    UI.guideStatus[kind] = Guide.Status(kind, livePanel.catalog, livePanel.build)
+end
+
+function UI.RefreshGuideBar(kind)
+    local page = UI.pages[kind]
+    if not page or not page.guideText then return end
+    UI.RefreshGuide(kind)
+    local st = UI.guideStatus[kind]
+    local auto = Guide.IsAuto(kind)
+    page.autoBtn:SetText("Auto: " .. (auto and "On" or "Off"))
+    if kind == "talents" and page.levelValue then
+        local lvl = Guide.GetLevel(kind, ITCH.Adapter.PlayerLevel())
+        page.levelValue:SetText(tostring(lvl))
+        page.levelSlider:SetValue(lvl)
+    end
+    if not Guide.IsLocked(kind) then
+        page.guideText:SetText(kind == "legacy"
+            and UI.LegacyPointsLine(page)
+            or "No guide locked. A panel's Guide button locks that build as the target your live build is measured against.")
+        return
+    end
+    if not st then
+        page.guideText:SetText("Guide locked, but no panel currently holds your live build — press Live on a panel.")
+        return
+    end
+    if st.divergence then
+        page.guideText:SetText("Guide problem — " .. st.divergence ..
+            ". The guide can't be followed until your live build is inside it again.")
+        return
+    end
+    local text = string.format("Guide (%s): %d of %d points matched.",
+        (Store.GetGuide(kind) or {}).sourceDesc or "locked build",
+        st.matched or 0, st.total or 0)
+    if st.complete then
+        text = text .. " Guide complete — every guide point is in your live build."
+    elseif st.nextNode then
+        local catalog = (page.left.catalog or page.right.catalog)
+        local name = catalog and Model.NodeName(catalog, st.nextNode) or "?"
+        text = text .. " Next point: " .. name .. " (highlighted on your live tree)."
+        if kind == "talents" then
+            local lvl = Guide.GetLevel(kind, ITCH.Adapter.PlayerLevel())
+            local _, allowance = Guide.GreyedAtLevel(catalog, st.guide, lvl)
+            text = text .. string.format(" Level view %d: %d guide points reached by then.",
+                lvl, math.min(allowance, st.total or 0))
+        end
+    end
+    if kind == "legacy" then
+        text = text .. " " .. UI.LegacyPointsLine(page)
+        if st.nextNode then
+            local catalog = (page.left.catalog or page.right.catalog)
+            local node = catalog and catalog.nodes[st.nextNode]
+            if node and catalog.groups[node.groupIndex]
+                and catalog.groups[node.groupIndex].name == "Professions" then
+                local profs = ITCH.Adapter.FetchProfessions()
+                local parts = {}
+                for _, pr in ipairs(profs) do
+                    parts[#parts + 1] = string.format("%s %d/%d", pr.name, pr.rank, pr.maxRank)
+                end
+                if #parts > 0 then
+                    text = text .. " Progress: " .. table.concat(parts, " · ")
+                end
+            end
+        end
+    end
+    page.guideText:SetText(text)
+end
+
+function UI.LegacyPointsLine(page)
+    local catalog = page.left.catalog or page.right.catalog
+    if not catalog then return "" end
+    local cap = catalog.cap and tostring(catalog.cap) or "?"
+    return string.format("Legacy points: %d spent on this character · %d unspent · per-character cap %s (read live).",
+        catalog.spent or 0, catalog.unspent or 0, cap)
+end
+
+function UI.RefreshCompare(kind)
+    local page = UI.pages[kind]
+    if not page or not page.compareBox then return end
+    local a, b = page.left, page.right
+    if not a.build or not b.build or not a.catalog then
+        SetScrollText(page.compareBox, { "Load builds into both panels to compare them." })
+        return
+    end
+    local lines = Summary.CompareText(a.catalog, a.build, b.build,
+        a.build.label, b.build.label)
+    SetScrollText(page.compareBox, lines)
+end
+
+function UI.RefreshAll(kind)
+    local page = UI.pages[kind]
+    if not page then return end
+    UI.RefreshGuide(kind)
+    page.left:Refresh()
+    page.right:Refresh()
+    UI.RefreshCompare(kind)
+    UI.RefreshGuideBar(kind)
+end
+
+-- ---------------------------------------------------------------------------
+-- Popup (import / export / save / load share one shell)
+-- ---------------------------------------------------------------------------
+local popup = nil
+
+local function GetPopup()
+    if popup then return popup end
+    local f = CreateFrame("Frame", "ITCHPopup", UI.frame)
+    f:SetSize(560, 300)
+    f:SetPoint("TOPLEFT", UI.frame, "TOPLEFT", 340, -200)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetToplevel(true)
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 16, edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    f:Hide()
+    popup = { frame = f, children = {} }
+    popup.title = MakeLabel(f, "", 14, -10, "GameFontNormalLarge")
+    popup.note = MakeLabel(f, "", 14, -248, "GameFontNormalSmall")
+    popup.note:SetWidth(532)
+    popup.note:SetWordWrap(true)
+    popup.closeBtn = MakeButton(f, "Close", 70, 476, -268, function() f:Hide() end)
+    return popup
+end
+
+local function PopupReset(title)
+    local p = GetPopup()
+    for _, c in ipairs(p.children) do c:Hide() end
+    p.children = {}
+    p.title:SetText(title)
+    p.note:SetText("")
+    p.frame:Show()
+    return p
+end
+
+local function PopupTrack(p, w)
+    p.children[#p.children + 1] = w
+    w:Show()
+    return w
+end
+
+local function MakeEditBox(parent, w, x, y, multiline)
+    local eb = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    eb:SetSize(w, multiline and 90 or 24)
+    eb:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    eb:SetAutoFocus(false)
+    if multiline then eb:SetMultiLine(true) end
+    return eb
+end
+
+function UI.OpenImport(panel)
+    local p = PopupReset("Import a build into the " .. panel.side .. " panel")
+    local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -44, true))
+    eb:SetText("")
+    PopupTrack(p, MakeButton(p.frame, "Import", 90, 14, -150, function()
+        local ok, err = UI.ImportInto(panel, eb:GetText())
+        if ok then
+            p.frame:Hide()
+        else
+            p.note:SetText(err or "Import refused.")
+        end
+    end))
+    p.note:SetText("Paste a Wowhead Forever, Icy Veins or Mobalytics link, the game's own build string, or an ITCH string. Builds that break the tree's rules are refused, with the reason.")
+end
+
+function UI.OpenExport(panel)
+    local p = PopupReset("Export the " .. panel.side .. " panel's build")
+    local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -120, true))
+    local formats = panel.kind == "legacy"
+        and { { "itch", "ITCH string" } }
+        or { { "wowhead", "Wowhead" }, { "icyveins", "Icy Veins" },
+             { "mobalytics", "Mobalytics" }, { "gamestring", "Game string" },
+             { "itch", "ITCH string" } }
+    local x = 14
+    for _, fdef in ipairs(formats) do
+        local fmt = fdef[1]
+        PopupTrack(p, MakeButton(p.frame, fdef[2], 96, x, -44, function()
+            local s, err = UI.ExportFrom(panel, fmt)
+            if s then
+                eb:SetText(s)
+                eb:HighlightText()
+                p.note:SetText("Ready to copy.")
+            else
+                eb:SetText("")
+                p.note:SetText(err or "Export failed.")
+            end
+        end))
+        x = x + 100
+    end
+    p.note:SetText("Pick a format; the text appears in the box for copying." ..
+        (panel.kind == "talents" and " The game's own string can only be made from the live build." or ""))
+end
+
+function UI.OpenSave(panel)
+    local p = PopupReset("Save the " .. panel.side .. " panel's build")
+    local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -44, false))
+    eb:SetText(Model.AutoName(panel.build, panel.catalog, "Saved"))
+    eb:HighlightText()
+    PopupTrack(p, MakeButton(p.frame, "Save", 90, 14, -84, function()
+        local ok, nameOrErr = UI.SavePanel(panel, eb:GetText())
+        if ok then
+            p.frame:Hide()
+        else
+            p.note:SetText(nameOrErr or "Save failed.")
+        end
+    end))
+    p.note:SetText("The name is a suggestion (source, main tree, split) — change it to anything you like. Saves are kept per class.")
+end
+
+function UI.OpenLoad(panel)
+    local p = PopupReset("Load a saved build into the " .. panel.side .. " panel")
+    local names = Store.ListSaves(panel.kind, panel.catalog.classFile)
+    if #names == 0 then
+        p.note:SetText("No saved builds for this " ..
+            (panel.kind == "legacy" and "tab" or "class") .. " yet — Save a build first.")
+        return
+    end
+    local y = -44
+    for _, name in ipairs(names) do
+        local row = PopupTrack(p, MakeLabel(p.frame, name, 14, y))
+        row:SetWidth(250)
+        PopupTrack(p, MakeButton(p.frame, "Load", 60, 280, y, function()
+            if UI.LoadSaveInto(panel, name, false) then p.frame:Hide() end
+        end))
+        PopupTrack(p, MakeButton(p.frame, "Guide", 60, 344, y, function()
+            if UI.LoadSaveInto(panel, name, true) then p.frame:Hide() end
+        end))
+        PopupTrack(p, MakeButton(p.frame, "Delete", 60, 408, y, function()
+            Store.DeleteSave(panel.kind, panel.catalog.classFile, name)
+            UI.OpenLoad(panel)
+        end))
+        y = y - 26
+        if y < -230 then break end
+    end
+    p.note:SetText("Load puts the build in this panel. Guide locks it as the guide target instead.")
+end
+
+-- ---------------------------------------------------------------------------
+-- Pages + window
+-- ---------------------------------------------------------------------------
+UI.pages = {}
+
+local function BuildGuideBar(page, kind, withLevel)
+    local bar = MakeFrame(page.frame, WIN_W - 20, 66, 10, -58)
+    page.guideBar = bar
+    page.autoBtn = MakeButton(bar, "Auto: Off", 76, 0, -34, function()
+        local on = not Guide.IsAuto(kind)
+        local lockBuild, lockDesc
+        if on and not Guide.IsLocked(kind) then
+            local cand = page.right.build and page.right.build.source ~= "live"
+                and page.right or page.left
+            if cand.build then
+                lockBuild = cand.build
+                lockDesc = (cand.build.label or "build") .. " (" .. cand.side .. " panel)"
+            end
+        end
+        Guide.SetAuto(kind, on, lockBuild, lockDesc)
+        if lockBuild then
+            local cand = page.right.build and page.right.build.source ~= "live"
+                and page.right or page.left
+            cand.isGuideTarget = true
+        end
+        UI.RefreshAll(kind)
+    end)
+    page.guideText = MakeLabel(bar, "", 0, 0, "GameFontNormal")
+    page.guideText:SetWidth(WIN_W - 40)
+    page.guideText:SetWordWrap(true)
+
+    if withLevel then
+        MakeLabel(bar, "Level view:", 96, -38, "GameFontNormalSmall")
+        page.levelMinus = MakeButton(bar, "-", 20, 160, -34, function()
+            local lvl = math.max(1, Guide.GetLevel(kind, ITCH.Adapter.PlayerLevel()) - 1)
+            Guide.SetLevel(kind, lvl)
+            UI.RefreshAll(kind)
+        end)
+        local slider = CreateFrame("Slider", nil, bar, "OptionsSliderTemplate")
+        slider:SetSize(160, 16)
+        slider:SetPoint("TOPLEFT", bar, "TOPLEFT", 184, -36)
+        slider:SetMinMaxValues(1, 60)
+        slider:SetValueStep(1)
+        slider:SetValue(ITCH.Adapter.PlayerLevel())
+        slider:SetScript("OnValueChanged", function(self, value)
+            value = math.floor(value + 0.5)
+            if Guide.GetLevel(kind, -1) ~= value then
+                Guide.SetLevel(kind, value)
+                UI.RefreshAll(kind)
+            end
+        end)
+        page.levelSlider = slider
+        page.levelPlus = MakeButton(bar, "+", 20, 348, -34, function()
+            local lvl = math.min(60, Guide.GetLevel(kind, ITCH.Adapter.PlayerLevel()) + 1)
+            Guide.SetLevel(kind, lvl)
+            UI.RefreshAll(kind)
+        end)
+        page.levelValue = MakeLabel(bar, tostring(ITCH.Adapter.PlayerLevel()), 372, -38)
+    end
+
+    -- Search (both pages): highlights matching talents + summary lines.
+    MakeLabel(bar, "Search:", WIN_W - 250, -38, "GameFontNormalSmall")
+    local eb = CreateFrame("EditBox", nil, bar, "InputBoxTemplate")
+    eb:SetSize(180, 24)
+    eb:SetPoint("TOPLEFT", bar, "TOPLEFT", WIN_W - 200, -34)
+    eb:SetAutoFocus(false)
+    eb:SetScript("OnTextChanged", function(self)
+        local q = (self:GetText() or ""):lower()
+        page.left.searchText = q
+        page.right.searchText = q
+        page.left:Refresh()
+        page.right:Refresh()
+    end)
+    eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    page.searchBox = eb
+end
+
+local function BuildPanelPage(kind, withLevel)
+    local pageFrame = MakeFrame(UI.frame, WIN_W, WIN_H - 56, 0, -56)
+    local page = { kind = kind, frame = pageFrame }
+    BuildGuideBar(page, kind, withLevel)
+    page.left = Panel.new(pageFrame, kind, "left", 10, -128)
+    page.right = Panel.new(pageFrame, kind, "right", WIN_W - PANEL_W - 10, -128)
+    local compLabel = MakeLabel(pageFrame,
+        kind == "legacy" and "Compare — right panel against left panel"
+            or "Compare — sandbox (right) against live (left)", 10, -604)
+    page.compareLabel = compLabel
+    page.compareBox = MakeScrollText(pageFrame, WIN_W - 20, 96, 10, -622)
+    UI.pages[kind] = page
+    return page
+end
+
+local function BuildTextPage(name)
+    local pageFrame = MakeFrame(UI.frame, WIN_W, WIN_H - 56, 0, -56)
+    local box = MakeScrollText(pageFrame, WIN_W - 20, WIN_H - 130, 10, -58)
+    pageFrame:Hide()
+    return { frame = pageFrame, box = box }
+end
+
+local ABOUT_DESCRIPTION =
+    "Ideal Talent Comparison Helper shows you, in plain English, exactly what a talent or Legacy build does — every effect, with real numbers — and compares two builds side by side so you can see what you would gain and what you would lose. Plan freely in the sandbox, lock a build as a guide to follow as you level, and swap builds with the Forever calculators by link or string."
+
+local function FillAbout()
+    local page = UI.aboutPage
+    local lines = {}
+    lines[#lines + 1] = ITCH.NAME .. " " .. ITCH.VERSION
+    lines[#lines + 1] = "Author: Thaxtin"
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = ABOUT_DESCRIPTION
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = "MIT License — Copyright (c) 2026 Thaxtin"
+    lines[#lines + 1] = "Questions or bugs: leave a comment on this addon's CurseForge page."
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = "Other Ideal addons:"
+    lines[#lines + 1] = "Ideal Reminder System (IRS) — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type."
+    lines[#lines + 1] = "Ideal Dungeon Level Explorer (IDLE) — dungeon timing at a glance: the level you can pick up ALL of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye)."
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = "Usage: /itch opens this window (/itch legacy opens the Legacy tab). Left-click a talent in a sandbox panel to add a point, right-click to remove one, Shift-click to switch a choice talent."
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = "What changed in each build: see the What's New tab."
+    SetScrollText(page.box, lines)
+end
+
+local function FillWhatsNew()
+    local page = UI.whatsNewPage
+    local lines = {}
+    for _, entry in ipairs(ITCH.WHATS_NEW) do
+        lines[#lines + 1] = "Version " .. entry.version
+        for _, l in ipairs(entry.lines) do
+            lines[#lines + 1] = "• " .. l
+        end
+        lines[#lines + 1] = ""
+    end
+    SetScrollText(page.box, lines)
+end
+
+local TAB_DEFS = {
+    { id = "talents", label = "Talents" },
+    { id = "legacy", label = "Legacy" },
+    { id = "whatsnew", label = "What's New" },
+    { id = "about", label = "About" },
+}
+
+function UI.ShowPage(id)
+    UI.currentPage = id
+    for _, def in ipairs(TAB_DEFS) do
+        local page = UI.PageFrame(def.id)
+        if page then page:Hide() end
+        if UI.tabButtons[def.id] then
+            UI.tabButtons[def.id]:SetEnabled(def.id ~= id)
+        end
+    end
+    local page = UI.PageFrame(id)
+    if page then page:Show() end
+    if id == "talents" or id == "legacy" then
+        UI.EnsurePageLoaded(id)
+        UI.RefreshAll(id)
+    elseif id == "about" then
+        FillAbout()
+    elseif id == "whatsnew" then
+        FillWhatsNew()
+    end
+end
+
+function UI.PageFrame(id)
+    if id == "talents" then return UI.pages.talents and UI.pages.talents.frame end
+    if id == "legacy" then return UI.pages.legacy and UI.pages.legacy.frame end
+    if id == "whatsnew" then return UI.whatsNewPage and UI.whatsNewPage.frame end
+    if id == "about" then return UI.aboutPage and UI.aboutPage.frame end
+    return nil
+end
+
+function UI.EnsurePageLoaded(kind)
+    local page = UI.pages[kind]
+    if not page or page.loaded then return end
+    if UI.LoadLiveInto(page.left) then
+        UI.ShareCatalog(page, page.left.catalog)
+        local sandbox = Model.Clone(page.left.build)
+        sandbox.source = "sandbox"
+        sandbox.label = kind == "legacy" and "Sandbox — copy of your live Legacy" or "Sandbox — copy of your live build"
+        page.right.catalog = page.left.catalog
+        page.right:SetBuild(sandbox)
+        page.loaded = true
+        -- Auto On: the guide's next point is highlighted as soon as the
+        -- window opens (RefreshGuide runs in RefreshAll).
+        UI.RefreshAll(kind)
+    end
+end
+
+function UI.Build()
+    if UI.frame then return UI.frame end
+    local f = CreateFrame("Frame", "ITCHMainFrame", UIParent)
+    f:SetSize(WIN_W, WIN_H)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    f:SetFrameStrata("DIALOG")
+    f:SetToplevel(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 32, edgeSize = 32,
+        insets = { left = 8, right = 8, top = 8, bottom = 8 },
+    })
+    f:Hide()
+    UI.frame = f
+
+    local title = MakeLabel(f, ITCH.NAME .. " " .. ITCH.VERSION, 14, -10, "GameFontNormalLarge")
+    UI.titleLabel = title
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetPoint("TOPLEFT", f, "TOPLEFT", WIN_W - 34, -6)
+    close:SetScript("OnClick", function() UI.Hide() end)
+
+    UI.tabButtons = {}
+    local tx = 14
+    for _, def in ipairs(TAB_DEFS) do
+        local id = def.id
+        local b = MakeButton(f, def.label, 110, tx, -34, function() UI.ShowPage(id) end)
+        UI.tabButtons[id] = b
+        tx = tx + 114
+    end
+
+    BuildPanelPage("talents", true)
+    BuildPanelPage("legacy", false)
+    UI.pages.talents.frame:Hide()
+    UI.pages.legacy.frame:Hide()
+    UI.whatsNewPage = BuildTextPage("whatsnew")
+    UI.aboutPage = BuildTextPage("about")
+
+    -- Footer: the minimap tick box (the way to hide the button; /itch
+    -- is the way back in).
+    local tick = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+    tick:SetSize(24, 24)
+    tick:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -(WIN_H - 34))
+    tick:SetChecked(Store.GetSetting("showMinimapButton") and true or false)
+    tick:SetScript("OnClick", function(self)
+        Store.SetSetting("showMinimapButton", self:GetChecked() and true or false)
+        if ITCH.Minimap then ITCH.Minimap.ApplyVisibility() end
+    end)
+    UI.minimapTick = tick
+    MakeLabel(f, "Show the minimap button", 38, -(WIN_H - 30), "GameFontNormalSmall")
+
+    -- Keep live panels honest when the client reports a config change.
+    if type(pcall) == "function" then
+        pcall(function()
+            f:RegisterEvent("TRAIT_CONFIG_UPDATED")
+            f:SetScript("OnEvent", function()
+                if f:IsShown() then
+                    for _, kind in ipairs({ "talents", "legacy" }) do
+                        local page = UI.pages[kind]
+                        if page and page.loaded then
+                            for _, p in ipairs({ page.left, page.right }) do
+                                if p.build and p.build.source == "live" then
+                                    UI.LoadLiveInto(p)
+                                end
+                            end
+                            UI.RefreshAll(kind)
+                        end
                     end
                 end
-                pane.edgeTextures[#pane.edgeTextures + 1] = tex
-            end
-        end
+            end)
+        end)
     end
-    UI.RefreshTiles(pane)
+    return f
 end
 
--- Refresh every tile's icon / desaturation / rank text from the pane's
--- build. Icons come through the Adapter (the only API file).
-function UI.RefreshTiles(pane)
-    if not pane.tiles or not pane.build then return end
-    for nodeID, tile in pairs(pane.tiles) do
-        local node = UI.catalog and UI.catalog.nodeByID[nodeID]
-        if node then
-            local entryID = tileEntry(pane, node)
-            local entry = entryID and node.entries[entryID] or nil
-            local spellID = (entry and entry.spellID) or node.spellID
-            local tex = ITCH.Adapter.GetSpellTexture(spellID)
-            tile.icon:SetTexture(tex or FALLBACK_ICON)
-            local r = pane.build.ranks[nodeID]
-            local rank = r and r.rank or 0
-            if tile.icon.SetDesaturated then
-                tile.icon:SetDesaturated(rank <= 0)
-            end
-            local maxRank = (entry and entry.maxRank)
-                or node.maxRank or 0
-            tile.rankText:SetText(rank .. "/" .. maxRank)
-        end
-    end
-end
-
--- ---------------------------------------------------------------------------
--- Refresh + compare
--- ---------------------------------------------------------------------------
-
-function UI.Show(tab)
+function UI.Show(page)
     UI.Build()
-    if tab == "legacy" then
-        -- The Legacy side is its own phase of the build plan and is
-        -- not in this build; say so plainly and show talents.
-        ITCH.Print("The Legacy side arrives in a later build — this test build covers talents only.")
-        tab = "talents"
-    end
-    UI.currentTab = "talents"
     UI.frame:Show()
     UI.frame:Raise()
-    UI.RefreshLive()
+    UI.ShowPage(page or UI.currentPage or "talents")
 end
 
-function UI.Toggle(tab)
+function UI.Hide()
+    if UI.frame then UI.frame:Hide() end
+end
+
+function UI.Toggle(page)
     UI.Build()
-    if UI.frame:IsShown() and (not tab or tab == "talents" or tab == UI.currentTab) then
-        UI.frame:Hide()
+    if UI.frame:IsShown() and (not page or page == UI.currentPage) then
+        UI.Hide()
     else
-        UI.Show(tab or "talents")
-    end
-end
-
--- Refresh one pane's name line, mode label, split line, summary text
--- and tiles from its build.
-function UI.RefreshPane(tab, pane)
-    if pane.nameLabel then
-        pane.nameLabel:SetText(pane.build and (pane.build.name or "(unnamed)") or "(no build)")
-    end
-    if pane.modeLabel then
-        pane.modeLabel:SetText(pane.mode:sub(1, 1):upper() .. pane.mode:sub(2))
-    end
-    if not pane.summaryText then return end
-    if not pane.build or not UI.catalog then
-        pane.summaryText:SetText("")
-        if pane.splitLabel then pane.splitLabel:SetText("") end
-        return
-    end
-    -- Point split per tree, in tree order, with the tree names the live
-    -- client itself reported (catalog group display names).
-    if pane.splitLabel then
-        local split = ITCH.Model.Split(pane.build, UI.catalog)
-        local parts = {}
-        for i, tree in ipairs(UI.catalog.trees or {}) do
-            parts[#parts + 1] = (tree.name or ("Tree " .. i)) .. " " .. tostring(split[i] or 0)
-        end
-        pane.splitLabel:SetText(table.concat(parts, " · "))
-    end
-    -- The summary: one line per effect of the build, real numbers at
-    -- the taken ranks; talents with no verified data say so.
-    local db = ITCH.EffectDB[pane.build.classFile or ""]
-    local lines = ITCH.Summary.BuildLines(pane.build, UI.catalog, db)
-    local out = {}
-    for _, line in ipairs(lines) do
-        out[#out + 1] = line.text
-    end
-    pane.summaryText:SetText(table.concat(out, "\n"))
-    if pane.summaryContent and pane.summaryText.GetStringHeight then
-        local h = pane.summaryText:GetStringHeight() + 24
-        if h > 200 then pane.summaryContent:SetHeight(h) end
-    end
-    UI.RenderTrees(pane)
-end
-
--- The compare block: sandbox (right) against live (left), per effect.
-function UI.RefreshCompare()
-    if not UI.compareText then return end
-    local left = UI.panes.talents.left
-    local right = UI.panes.talents.right
-    if not left.build or not right.build or not UI.catalog then
-        UI.compareText:SetText("")
-        return
-    end
-    local db = ITCH.EffectDB[left.build.classFile or ""]
-    local diff = ITCH.Summary.DiffLines(
-        left.build, right.build, UI.catalog, db)
-    local out = {}
-    if #diff.gains == 0 and #diff.losses == 0 and #diff.changed == 0 then
-        out[1] = "No differences — the sandbox matches your live build."
-    else
-        if #diff.gains > 0 then
-            out[#out + 1] = "You would gain:"
-            for _, text in ipairs(diff.gains) do
-                out[#out + 1] = "  " .. text
-            end
-        end
-        if #diff.losses > 0 then
-            out[#out + 1] = "You would lose:"
-            for _, text in ipairs(diff.losses) do
-                out[#out + 1] = "  " .. text
-            end
-        end
-        if #diff.changed > 0 then
-            out[#out + 1] = "Changed:"
-            for _, change in ipairs(diff.changed) do
-                out[#out + 1] = "  " .. change.from .. " -> " .. change.to
-            end
-        end
-    end
-    UI.compareText:SetText(table.concat(out, "\n"))
-    if UI.compareContent and UI.compareText.GetStringHeight then
-        local h = UI.compareText:GetStringHeight() + 16
-        if h > 80 then UI.compareContent:SetHeight(h) end
-    end
-end
-
-function UI.RefreshAll()
-    UI.RefreshPane("talents", UI.panes.talents.left)
-    UI.RefreshPane("talents", UI.panes.talents.right)
-    UI.RefreshCompare()
-end
-
--- Read the player's live committed build through the Adapter and show
--- it with its summary; the sandbox starts as an exact copy of it, and
--- the budget is the player's real point total (committed + unspent
--- from the tree currency — never derived from level). Runs on every
--- window open, so the window always shows the build as it stands
--- right now. Read-only: nothing here spends, stages or changes
--- anything in the game.
-function UI.RefreshLive()
-    local classFile = ITCH.Adapter.UnitClassFile()
-    if classFile ~= "WARLOCK" then
-        -- This build seeds the Warlock effect DB only; other classes
-        -- get the honest notice, not a wrong summary.
-        ITCH.Print("This build covers Warlock only for now.")
-        return
-    end
-    local catalog = ITCH.Adapter.FetchClassCatalog(classFile)
-    if not catalog then
-        ITCH.Print("ITCH couldn't read your talent tree just now — try opening /itch again in a moment.")
-        return
-    end
-    UI.catalog = catalog
-    local ranks, staged = ITCH.Adapter.FetchCommittedRanks()
-    local build = ITCH.Model.NewBuild("talents", classFile, "Live")
-    build.ranks = ranks or {}
-    build.name = ITCH.Model.AutoName(build, catalog)
-    UI.budget = ITCH.Model.TotalPoints(build)
-        + (catalog.unspentPoints or 0)
-    local left = UI.panes.talents.left
-    left.build = build
-    left.mode = "live"
-    local sandbox = ITCH.Model.Clone(build)
-    sandbox.name = "Sandbox — copy of your live build"
-    local right = UI.panes.talents.right
-    right.build = sandbox
-    right.mode = "sandbox"
-    right.choiceSel = {}
-    if right.statusLabel then
-        right.statusLabel:SetText(SANDBOX_HINT)
-    end
-    UI.RefreshAll()
-    if staged then
-        ITCH.Print("You have unconfirmed talent changes open — the summary shows your confirmed build.")
+        UI.Show(page)
     end
 end

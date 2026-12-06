@@ -1,126 +1,546 @@
--- Ideal Talent Comparison Helper (ITCH) — ImportExport.lua
--- ONE Import button: the pasted text is auto-detected, parsed by a
--- per-site adapter, validated against the LIVE trees, and only then
--- accepted. ONE Export button: the user picks the output format.
+-- Ideal Talent Comparison Helper — ImportExport.lua
+-- Build-string import/export for both tabs.
 --
--- Validation standard = Your Legacy's import (the best of the Legacy
--- four) + FTM's canonical round-trip:
---   * length cap, pattern-only parse;
---   * EVERY node checked against the live catalog (exists, entry valid,
---     rank <= node max, prerequisites reachable, total <= live budget);
---   * the parsed build is re-encoded and compared (round-trip) before
---     acceptance;
---   * ANY failure rejects the WHOLE string with a specific plain-language
---     reason. Never silently repair, never silently remap points —
---     outdated links are rejected and explained (zTalentPlanner's named
---     rejections are the model).
---   * AMBIGUITY IS AN ERROR TOO (gap 3.10): several site formats are
---     look-alike digit strings. If more than one adapter matches, the
---     user is told the candidates and picks — and the detected source is
---     confirmed BEFORE the auto-name is generated from it.
+-- Formats (talents): Wowhead Forever link, Icy Veins link, Mobalytics
+-- link, the game's own build string, and ITCH's own string. Formats are
+-- modelled on zTalentPlanner's shipping parsers (read on file): Wowhead
+-- carries per-tree digit strings over talents sorted by row then column;
+-- Icy Veins carries a placement sequence over a flat position alphabet.
+-- Formats (Legacy): ITCH's own string only — the research on file
+-- verifies that Wowhead Forever and Method HAVE Legacy calculators but
+-- does not disclose their string formats, so no site adapter is drawn
+-- for Legacy (nothing unverified ships).
 --
--- Format priority (settled): Wowhead Forever, Icy Veins, Mobalytics
--- first; the game's own v9_ code once verified in-client (TODO-PROBE:
--- none of the 14 peer planners speak it; it carries ranks only, no
--- learning order — hasOrder=false); ITCH's own !ITCH1! string.
--- Export starts narrow (gap 2.4): ITCH's own string + the game code,
--- site exporters added only where import demand proves the site matters.
+-- Discipline (Legacy Companion's pattern): an import is validated
+-- against the tree's rules and REJECTED with an explanation when it
+-- doesn't fit — never silently repaired. Imports whose format carries
+-- no point order get a derived order, disclosed as derived.
 
-ITCH.ImportExport = {}
-local IE = ITCH.ImportExport
+local _, ITCH = ...
+local Model = ITCH.Model
 
-IE.MAX_INPUT = 8192 -- length cap (Your Legacy pattern)
+local IE = {}
+ITCH.ImportExport = IE
 
--- Adapter registry. Each adapter:
---   { id=, label=, detect(text)->bool, parse(text, catalog)->build|nil,err,
---     encode(build)->string|nil }
-IE.adapters = {}
-
-local function register(adapter) IE.adapters[#IE.adapters + 1] = adapter end
-
--- ITCH's own format: !ITCH1!<kind>:<classFile>:<nodeID.entry.rank,...>#<order>
--- Version-prefixed, checksummed in the build pass (Legacy Swap pattern:
--- checksum + previous prefixes keep importing after a format bump).
-register({
-    id = "itch",
-    label = "ITCH",
-    detect = function(text) return text:sub(1, 7) == "!ITCH1!" end,
-    parse = function(_, _) return nil, "ITCH format parser not built yet." end,
-    encode = function(_) return nil end,
-})
-
--- Site adapters are stubs in the foundation build; each is its own phase
--- in BUILD-PLAN.md because every site changed its format at least once
--- in November 2026 alone (zTalentPlanner's changelog is the price list).
-for _, site in ipairs({
-    { id = "wowhead", label = "Wowhead Forever" },
-    { id = "icyveins", label = "Icy Veins" },
-    { id = "mobalytics", label = "Mobalytics" },
-    { id = "gamecode", label = "Game code (v9_)" },
-}) do
-    register({
-        id = site.id,
-        label = site.label,
-        detect = function(_) return false end, -- per-site patterns land with each adapter
-        parse = function(_, _) return nil, site.label .. " import is not built yet." end,
-        encode = function(_) return nil end,
-    })
-end
-
--- Detect candidate adapters for a pasted string. Returns a list; the UI
--- treats #list > 1 as "ask the user", #list == 0 as reject-and-explain.
-function IE.Detect(text)
-    local out = {}
-    if type(text) ~= "string" then return out end
-    text = text:match("^%s*(.-)%s*$")
-    if text == "" or #text > IE.MAX_INPUT then return out end
-    for _, adapter in ipairs(IE.adapters) do
-        if adapter.detect(text) then out[#out + 1] = adapter end
+-- ---------------------------------------------------------------------------
+-- Position tables: talents sorted by row (posY) then column (posX),
+-- per group — the order every site calculator uses.
+-- ---------------------------------------------------------------------------
+local function GroupPositions(catalog, groupIndex)
+    local nodes = {}
+    for _, nodeID in ipairs(catalog.nodeOrder) do
+        local node = catalog.nodes[nodeID]
+        if node.groupIndex == groupIndex then nodes[#nodes + 1] = node end
     end
-    return out
+    table.sort(nodes, function(a, b)
+        if a.posY ~= b.posY then return a.posY < b.posY end
+        if a.posX ~= b.posX then return a.posX < b.posX end
+        return a.ID < b.ID
+    end)
+    return nodes
+end
+IE.GroupPositions = GroupPositions
+
+local function FlatPositions(catalog)
+    local flat = {}
+    for gi in ipairs(catalog.groups) do
+        for _, node in ipairs(GroupPositions(catalog, gi)) do
+            flat[#flat + 1] = node
+        end
+    end
+    return flat
+end
+IE.FlatPositions = FlatPositions
+
+-- ---------------------------------------------------------------------------
+-- Bit stream + 6-bit alphabet codec (the game's loadout string format:
+-- bits LSB-first, consumed six at a time over the standard alphabet;
+-- the probe-captured prefix "CIdBa0K/6f" decodes to serialization
+-- version 2 under exactly this reading).
+-- ---------------------------------------------------------------------------
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local B64VAL = {}
+for i = 1, #B64 do B64VAL[B64:sub(i, i)] = i - 1 end
+
+local function NewBitWriter()
+    local bits, out = {}, {}
+    local w = {}
+    function w.Write(value, nbits)
+        value = math.floor(value or 0)
+        for i = 0, nbits - 1 do
+            bits[#bits + 1] = math.floor(value / (2 ^ i)) % 2
+        end
+    end
+    function w.Finish()
+        while #bits > 0 do
+            local v = 0
+            for j = 0, 5 do
+                local b = table.remove(bits, 1) or 0
+                v = v + b * (2 ^ j)
+            end
+            out[#out + 1] = B64:sub(v + 1, v + 1)
+        end
+        return table.concat(out)
+    end
+    return w
 end
 
--- Validate a parsed build against the live catalog. Returns true, or
--- false + a specific reason (shown verbatim to the user).
-function IE.Validate(build, catalog, budget)
-    if not catalog then return false, "The live talent tree could not be read, so this build can't be checked yet." end
-    local total = 0
-    for nodeID, r in pairs(build.ranks) do
-        local node = catalog.nodeByID and catalog.nodeByID[nodeID]
+local function NewBitReader(str)
+    local bits = {}
+    for i = 1, #str do
+        local v = B64VAL[str:sub(i, i)]
+        if v == nil then return nil end
+        for j = 0, 5 do
+            bits[#bits + 1] = math.floor(v / (2 ^ j)) % 2
+        end
+    end
+    local pos = 0
+    local r = {}
+    function r.Read(nbits)
+        if pos + nbits > #bits then return nil end
+        local v = 0
+        for i = 0, nbits - 1 do
+            pos = pos + 1
+            v = v + bits[pos] * (2 ^ i)
+        end
+        return v
+    end
+    function r.Remaining() return #bits - pos end
+    return r
+end
+
+-- Encode a build as a game-format string (used by the regression suite
+-- to prove the decoder; in the addon itself, game-format EXPORT of the
+-- live build uses the client's own generator — see UI).
+function IE.EncodeGameString(catalog, build, specID, version)
+    local w = NewBitWriter()
+    w.Write(version or 2, 8)
+    w.Write(specID or catalog.specID or 0, 16)
+    w.Write(0, 128) -- tree hash: ITCH cannot compute the client's hash;
+                    -- its own decoder does not verify it (see Decode).
+    for _, nodeID in ipairs(catalog.nodeOrder) do
+        local node = catalog.nodes[nodeID]
+        local pick = build.nodes[nodeID]
+        local rank = pick and pick.rank or 0
+        if rank <= 0 then
+            w.Write(0, 1)
+        else
+            w.Write(1, 1) -- selected
+            w.Write(1, 1) -- purchased (ITCH builds are always purchased)
+            local entry = node.entryByID[pick.entry]
+            local maxRank = entry and entry.maxRanks or node.maxRanks or rank
+            if rank < maxRank then
+                w.Write(1, 1) -- partially ranked
+                w.Write(rank, 6)
+            else
+                w.Write(0, 1)
+            end
+            if #node.entries > 1 then
+                w.Write(1, 1) -- choice node
+                local idx = 0
+                for i, e in ipairs(node.entries) do
+                    if e.entryID == pick.entry then idx = i - 1 break end
+                end
+                w.Write(idx, 2)
+            else
+                w.Write(0, 1)
+            end
+        end
+    end
+    return w.Finish()
+end
+
+function IE.DecodeGameString(catalog, str)
+    if type(str) ~= "string" then return nil, "that isn't a build string" end
+    str = str:gsub("%s", "")
+    if #str < 10 then return nil, "that build string is too short to be real" end
+    local r = NewBitReader(str)
+    if not r then return nil, "that build string has characters a build string never uses" end
+    local version = r.Read(8)
+    if version ~= 1 and version ~= 2 then
+        return nil, "that build string's version (" .. tostring(version) .. ") isn't one ITCH understands"
+    end
+    r.Read(16)  -- spec ID (not needed: the tree walk is the player's own)
+    r.Read(128) -- tree hash (the client computes it; ITCH cannot verify
+                -- it, so structural validation below has to carry the
+                -- weight — a string for another tree fails it)
+    local build = Model.NewBuild("Imported", "imported")
+    for _, nodeID in ipairs(catalog.nodeOrder) do
+        local node = catalog.nodes[nodeID]
+        local selected = r.Read(1)
+        if selected == nil then
+            return nil, "that build string ends in the middle of the tree — it's cut off or corrupt"
+        end
+        if selected == 1 then
+            local purchased = r.Read(1)
+            if purchased == nil then return nil, "that build string is cut off or corrupt" end
+            local entry = node.entries[1]
+            local rank
+            if purchased == 0 then
+                -- Granted node: full rank of the first entry.
+                rank = entry and entry.maxRanks or node.maxRanks or 0
+            else
+                local partial = r.Read(1)
+                if partial == nil then return nil, "that build string is cut off or corrupt" end
+                if partial == 1 then
+                    rank = r.Read(6)
+                    if rank == nil then return nil, "that build string is cut off or corrupt" end
+                else
+                    rank = nil -- resolved after the choice index is read
+                end
+                local isChoice = r.Read(1)
+                if isChoice == nil then return nil, "that build string is cut off or corrupt" end
+                if isChoice == 1 then
+                    local idx = r.Read(2)
+                    if idx == nil then return nil, "that build string is cut off or corrupt" end
+                    entry = node.entries[idx + 1]
+                    if not entry then
+                        return nil, "that build string picks a choice this tree doesn't have"
+                    end
+                end
+                if rank == nil then
+                    rank = entry and entry.maxRanks or node.maxRanks or 0
+                end
+            end
+            if rank and rank > 0 then
+                build.nodes[nodeID] = { entry = entry.entryID, rank = rank }
+            end
+        end
+    end
+    return build
+end
+
+-- ---------------------------------------------------------------------------
+-- Digit-string formats (Wowhead Forever + Mobalytics share the shape:
+-- one digit per talent, per tree, in row/column order).
+-- ---------------------------------------------------------------------------
+local function BuildFromDigits(catalog, segments)
+    if #segments ~= #catalog.groups then
+        return nil, string.format(
+            "the link has %d tree sections but this tree has %d", #segments, #catalog.groups)
+    end
+    local build = Model.NewBuild("Imported", "imported")
+    for gi, segment in ipairs(segments) do
+        if segment:find("[^%d]") then
+            return nil, "one of the link's tree sections has characters that aren't digits"
+        end
+        local positions = GroupPositions(catalog, gi)
+        if #segment > #positions then
+            return nil, string.format(
+                "the link's %s section names %d talents but the tree only has %d",
+                catalog.groups[gi].name, #segment, #positions)
+        end
+        for k = 1, #segment do
+            local rank = tonumber(segment:sub(k, k)) or 0
+            if rank > 0 then
+                local node = positions[k]
+                local entry = node.entries[1]
+                local maxRank = entry.maxRanks or node.maxRanks or 0
+                if rank > maxRank then
+                    return nil, string.format(
+                        "the link gives %s %d points but its maximum is %d",
+                        entry.name or "a talent", rank, maxRank)
+                end
+                build.nodes[node.ID] = { entry = entry.entryID, rank = rank }
+            end
+        end
+    end
+    return build
+end
+
+local function DigitsForBuild(catalog, build)
+    local segments = {}
+    for gi in ipairs(catalog.groups) do
+        local chars = {}
+        for _, node in ipairs(GroupPositions(catalog, gi)) do
+            chars[#chars + 1] = tostring(Model.GetRank(build, node.ID))
+        end
+        segments[#segments + 1] = table.concat(chars)
+    end
+    return segments
+end
+
+local function FinishRankImport(catalog, build, sourceLabel)
+    local ok, reason = Model.Validate(catalog, build)
+    if not ok then
+        return nil, "that build breaks the tree's rules: " .. reason
+    end
+    local order = Model.DeriveOrder(catalog, build)
+    if not order then
+        return nil, "that build's points can't be placed in any legal order"
+    end
+    build.order = order
+    build.orderDerived = true
+    build.label = Model.AutoName(build, catalog, sourceLabel)
+    return build, "the link carries ranks only, so the point order was derived from the tree's rules"
+end
+
+-- ---------------------------------------------------------------------------
+-- Icy Veins sequence format: one character per point placed, over the
+-- flat position alphabet (zTalentPlanner's construction).
+-- ---------------------------------------------------------------------------
+local IV_CHARS = {}
+do
+    for i = 0, 9 do IV_CHARS[#IV_CHARS + 1] = tostring(i) end
+    for c = string.byte("a"), string.byte("z") do IV_CHARS[#IV_CHARS + 1] = string.char(c) end
+    for c = string.byte("A"), string.byte("Z") do IV_CHARS[#IV_CHARS + 1] = string.char(c) end
+    for _, c in ipairs({ "-", ".", "_", "~", "[", "]", "(", ")" }) do
+        IV_CHARS[#IV_CHARS + 1] = c
+    end
+end
+local IV_VAL = {}
+for i, c in ipairs(IV_CHARS) do IV_VAL[c] = i end
+
+local function ParseIcyVeins(catalog, url)
+    local slug = url:match("icy%-veins%.com/[^/]+/([%a]+)%-talent%-calculator")
+    local hash = url:match("#tc%-([%w%-._~%[%]()]+)")
+    if not slug or not hash then
+        return nil, "that Icy Veins link doesn't carry a build ITCH can read"
+    end
+    if slug:lower() ~= (catalog.classFile or ""):lower() then
+        return nil, "that link is for a " .. slug .. ", not your " .. (catalog.className or "class")
+    end
+    local points = hash:match("^(.-)~%d+%-%x+$") or hash
+    local flat = FlatPositions(catalog)
+    local build = Model.NewBuild("Imported", "imported")
+    for i = 1, #points do
+        local idx = IV_VAL[points:sub(i, i)]
+        local node = idx and flat[idx]
         if not node then
-            return false, "This build uses a talent that doesn't exist in the current game (node " .. tostring(nodeID) .. "). The link may be from an older version."
+            return nil, "that Icy Veins link has a character ITCH can't place in the tree"
         end
-        if (r.rank or 0) > (node.maxRank or 0) then
-            return false, (node.name or "A talent") .. " is set higher than the game allows."
+        local ok, reason = Model.TryAddPoint(catalog, build, node.ID,
+            Model.EntryForAdd(build, node))
+        if not ok then
+            return nil, "that Icy Veins build breaks the tree's rules: " .. reason
         end
-        -- TODO (build pass): entry validity for choice nodes and
-        -- prerequisite reachability, using catalog condition data.
-        total = total + (r.rank or 0)
     end
-    if budget and total > budget then
-        return false, "This build needs " .. total .. " points, but only " .. budget .. " are available."
-    end
-    return true
+    build.orderDerived = false
+    build.label = Model.AutoName(build, catalog, "Icy Veins")
+    return build
 end
 
--- Full import pipeline: detect -> parse -> validate -> round-trip.
--- Returns build, adapter  OR  nil, plainLanguageReason.
-function IE.Import(text, catalog, budget)
-    local candidates = IE.Detect(text)
-    if #candidates == 0 then
-        return nil, "That doesn't look like a build link ITCH recognises. Supported so far: Wowhead Forever, Icy Veins, Mobalytics, and ITCH's own codes."
+local function EncodeIcyVeins(catalog, build)
+    local flat = FlatPositions(catalog)
+    local indexOf = {}
+    for i, node in ipairs(flat) do indexOf[node.ID] = i end
+    local order = build.order
+    if not order or #order == 0 then
+        order = Model.DeriveOrder(catalog, build)
+        if not order then return nil, "this build's points can't be placed in any legal order" end
     end
-    if #candidates > 1 then
-        local names = {}
-        for _, a in ipairs(candidates) do names[#names + 1] = a.label end
-        return nil, "That link could be from more than one site (" .. table.concat(names, " or ") .. "). Pick which one it is and import again."
+    local chars = {}
+    for _, nodeID in ipairs(order) do
+        local idx = indexOf[nodeID]
+        if not idx or not IV_CHARS[idx] then
+            return nil, "a talent in this build has no Icy Veins character"
+        end
+        chars[#chars + 1] = IV_CHARS[idx]
     end
-    local adapter = candidates[1]
-    local build, err = adapter.parse(text, catalog)
-    if not build then return nil, err or "That link couldn't be read." end
-    local ok, reason = IE.Validate(build, catalog, budget)
-    if not ok then return nil, reason end
-    build.source = adapter.label
-    build.name = ITCH.Model.AutoName(build, catalog)
-    return build, adapter
+    return string.format("https://www.icy-veins.com/wow-forever/%s-talent-calculator#tc-%s",
+        (catalog.classFile or "warlock"):lower(), table.concat(chars))
 end
+
+-- ---------------------------------------------------------------------------
+-- ITCH's own string: !ITCH1! <payload> ~ <checksum>
+-- payload = kind(T/L) classFile ; idx:entryIdx:rank,... ; orderIdx,...
+-- ---------------------------------------------------------------------------
+local function Checksum(payload)
+    local sum = 0
+    for i = 1, #payload do
+        sum = (sum + payload:byte(i) * i) % 65521
+    end
+    return string.format("%04x", sum % 65536)
+end
+
+function IE.EncodeITCH(catalog, build)
+    local kindChar = catalog.kind == "legacy" and "L" or "T"
+    local indexOf, entryIndexOf = {}, {}
+    for i, nodeID in ipairs(catalog.nodeOrder) do indexOf[nodeID] = i end
+    local picks = {}
+    for nodeID, pick in pairs(build.nodes) do
+        if (pick.rank or 0) > 0 and indexOf[nodeID] then
+            local node = catalog.nodes[nodeID]
+            local ei = 1
+            for i, e in ipairs(node.entries) do
+                if e.entryID == pick.entry then ei = i break end
+            end
+            picks[#picks + 1] = string.format("%d:%d:%d", indexOf[nodeID], ei, pick.rank)
+        end
+    end
+    table.sort(picks, function(a, b)
+        return (tonumber(a:match("^%d+")) or 0) < (tonumber(b:match("^%d+")) or 0)
+    end)
+    local orderParts = {}
+    if build.order and not build.orderDerived then
+        for _, nodeID in ipairs(build.order) do
+            if indexOf[nodeID] then orderParts[#orderParts + 1] = tostring(indexOf[nodeID]) end
+        end
+    end
+    local payload = kindChar .. (catalog.classFile or "") .. ";" ..
+        table.concat(picks, ",") .. ";" .. table.concat(orderParts, ",")
+    return "!ITCH1!" .. payload .. "~" .. Checksum(payload)
+end
+
+local function ParseITCH(catalog, str)
+    local payload, sum = str:match("^!ITCH1!(.+)~(%x%x%x%x)$")
+    if not payload then return nil, "that ITCH string is damaged — it doesn't end with its check code" end
+    if Checksum(payload) ~= sum then
+        return nil, "that ITCH string's check code doesn't match — it was copied incompletely or changed"
+    end
+    local kindChar, classFile, picksPart, orderPart =
+        payload:match("^([TL])([%w]+);([^;]*);?(.*)$")
+    if not kindChar then return nil, "that ITCH string is damaged" end
+    local wantKind = catalog.kind == "legacy" and "L" or "T"
+    if kindChar ~= wantKind then
+        return nil, catalog.kind == "legacy"
+            and "that string holds a talent build, not a Legacy build"
+            or "that string holds a Legacy build, not a talent build"
+    end
+    if classFile ~= (catalog.classFile or "") then
+        return nil, "that string is for " .. classFile .. ", not your " .. (catalog.classFile or "class")
+    end
+    local build = Model.NewBuild("Imported", "imported")
+    if picksPart and picksPart ~= "" then
+        for token in picksPart:gmatch("[^,]+") do
+            local idx, ei, rank = token:match("^(%d+):(%d+):(%d+)$")
+            idx, ei, rank = tonumber(idx), tonumber(ei), tonumber(rank)
+            local nodeID = idx and catalog.nodeOrder[idx]
+            local node = nodeID and catalog.nodes[nodeID]
+            local entry = node and node.entries[ei or 1]
+            if not node or not entry then
+                return nil, "that string names a talent that isn't in this tree"
+            end
+            if rank > (entry.maxRanks or node.maxRanks or 0) then
+                return nil, "that string gives a talent more points than its maximum"
+            end
+            if rank > 0 then build.nodes[nodeID] = { entry = entry.entryID, rank = rank } end
+        end
+    end
+    local ok, reason = Model.Validate(catalog, build)
+    if not ok then return nil, "that build breaks the tree's rules: " .. reason end
+    if orderPart and orderPart ~= "" then
+        local order = {}
+        for token in orderPart:gmatch("[^,]+") do
+            local nodeID = catalog.nodeOrder[tonumber(token) or 0]
+            if nodeID then order[#order + 1] = nodeID end
+        end
+        -- The carried order must place exactly the build's points.
+        if #order == Model.PointsPlaced(build) then
+            build.order = order
+            build.orderDerived = false
+        else
+            build.order = Model.DeriveOrder(catalog, build) or {}
+            build.orderDerived = true
+        end
+    else
+        build.order = Model.DeriveOrder(catalog, build) or {}
+        build.orderDerived = true
+    end
+    build.label = Model.AutoName(build, catalog, "ITCH")
+    return build
+end
+
+-- ---------------------------------------------------------------------------
+-- Detection + entry points
+-- ---------------------------------------------------------------------------
+function IE.Detect(text)
+    if type(text) ~= "string" then return nil end
+    text = text:gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" then return nil end
+    if text:sub(1, 7) == "!ITCH1!" then return "itch" end
+    local lower = text:lower()
+    if lower:find("wowhead.com", 1, true) and lower:find("talent-calc", 1, true) then
+        return "wowhead"
+    end
+    if lower:find("icy-veins.com", 1, true) then return "icyveins" end
+    if lower:find("mobalytics.gg", 1, true) then return "mobalytics" end
+    if text:match("^[%w%+/=]+$") and #text >= 20 then return "gamestring" end
+    return nil
+end
+
+local FORMAT_NAMES = {
+    wowhead = "Wowhead Forever", icyveins = "Icy Veins",
+    mobalytics = "Mobalytics", gamestring = "the game's own string",
+    itch = "an ITCH string",
+}
+
+-- Parse(text, catalog) -> build, note | nil, errorText
+function IE.Parse(text, catalog)
+    text = (text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local format = IE.Detect(text)
+    if not format then
+        return nil, "ITCH couldn't recognise that as a build link or string. " ..
+            "Supported: Wowhead Forever, Icy Veins and Mobalytics links, the game's own build string, and ITCH strings."
+    end
+    if catalog.kind == "legacy" and format ~= "itch" then
+        return nil, "the Legacy tab takes ITCH strings — the site calculators' Legacy formats aren't verified, so ITCH doesn't guess at them"
+    end
+    if format == "itch" then
+        local build, err = ParseITCH(catalog, text)
+        if not build then return nil, err end
+        return build, build.orderDerived and "the string carried no point order, so the order was derived" or nil
+    elseif format == "wowhead" then
+        local slug, segStr = text:match("wowhead%.com/[^/]+/talent%-calc/([%a]+)/([^/#?]+)")
+        if not slug or not segStr then return nil, "that Wowhead link doesn't carry a build ITCH can read" end
+        if slug:lower() ~= (catalog.classFile or ""):lower() then
+            return nil, "that link is for a " .. slug .. ", not your " .. (catalog.className or "class")
+        end
+        local segments = {}
+        for seg in (segStr .. "-"):gmatch("([^-]*)-") do segments[#segments + 1] = seg end
+        -- A 4th segment is Wowhead's point-order segment; ITCH derives
+        -- the order instead (disclosed by FinishRankImport).
+        if #segments == #catalog.groups + 1 then segments[#segments] = nil end
+        local build, err = BuildFromDigits(catalog, segments)
+        if not build then return nil, err end
+        return FinishRankImport(catalog, build, "Wowhead Forever")
+    elseif format == "mobalytics" then
+        local t = text:match("[?&]t=([%d%-]+)")
+        if not t then return nil, "that Mobalytics link doesn't carry a build in its t= section" end
+        local segments = {}
+        for seg in (t .. "-"):gmatch("([^-]*)-") do segments[#segments + 1] = seg end
+        local build, err = BuildFromDigits(catalog, segments)
+        if not build then return nil, err end
+        return FinishRankImport(catalog, build, "Mobalytics")
+    elseif format == "icyveins" then
+        local build, err = ParseIcyVeins(catalog, text)
+        if not build then return nil, err end
+        return build, nil
+    elseif format == "gamestring" then
+        local build, err = IE.DecodeGameString(catalog, text)
+        if not build then return nil, err end
+        local ok, reason = Model.Validate(catalog, build)
+        if not ok then
+            return nil, "that string decodes to a build that breaks this tree's rules (" ..
+                reason .. ") — it belongs to a different tree or is corrupt"
+        end
+        build.order = Model.DeriveOrder(catalog, build) or {}
+        build.orderDerived = true
+        build.label = Model.AutoName(build, catalog, "Game string")
+        return build, "the game's string carries ranks only, so the point order was derived"
+    end
+    return nil, "unsupported format"
+end
+
+-- Encode(format, catalog, build) -> string | nil, errorText
+function IE.Encode(format, catalog, build)
+    if format == "itch" then
+        return IE.EncodeITCH(catalog, build)
+    elseif format == "wowhead" then
+        if catalog.kind == "legacy" then return nil, "no verified Wowhead Legacy format" end
+        local segments = DigitsForBuild(catalog, build)
+        return string.format("https://www.wowhead.com/forever/talent-calc/%s/%s",
+            (catalog.classFile or "warlock"):lower(), table.concat(segments, "-"))
+    elseif format == "mobalytics" then
+        if catalog.kind == "legacy" then return nil, "no verified Mobalytics Legacy format" end
+        local segments = DigitsForBuild(catalog, build)
+        return string.format("https://mobalytics.gg/wow-forever/talent-calculator?t=%s",
+            table.concat(segments, "-"))
+    elseif format == "icyveins" then
+        if catalog.kind == "legacy" then return nil, "no verified Icy Veins Legacy format" end
+        return EncodeIcyVeins(catalog, build)
+    end
+    return nil, "unknown export format"
+end
+
+IE.FORMAT_NAMES = FORMAT_NAMES

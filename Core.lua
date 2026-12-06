@@ -1,89 +1,126 @@
--- Ideal Talent Comparison Helper (ITCH) — Core.lua
--- Namespace, small utilities, event bootstrap, slash commands.
---
--- BUILD 0.2.0: bones only. Ideal visual polish (fonts,
--- buttons, spacing) is a deliberate FINAL pass — do not add it here.
---
--- Architecture rules for every future builder:
---   * Adapter.lua is the ONLY file allowed to touch the game API
---     (pattern stolen from Legacy Swap's Adapter.lua — see
---     ~/workspace/legacy-peer-code/CODE-REVIEW.md).
---   * Every client call goes through a pcall wrapper (MYTalent habit).
---   * A suite pass is logic evidence only, never in-game evidence
---     (see ~/workspace/custom-skills/wow_forever_addon_live_verification).
+-- Ideal Talent Comparison Helper — Core.lua
+-- Namespace, version, chat output, slash command, first-login What's New
+-- line, and the Titan/LibDataBroker launcher feed registration.
+-- No game-state logic lives here; Adapter.lua is the only file that reads
+-- the client's trait data, and Store.lua owns every SavedVariable.
 
-local ADDON_NAME = ...
+local ADDON_NAME, ITCH = ...
 
-ITCH = ITCH or {}
-ITCH.NAME = ADDON_NAME
-ITCH.VERSION = "0.2.0"
+ITCH.NAME = "Ideal Talent Comparison Helper"
+ITCH.VERSION = "1.0.0"
+ITCH.SHORT = "ITCH"
 
 -- ---------------------------------------------------------------------------
--- Utilities
+-- Chat output. House convention for test builds: when a chat frame named
+-- "Test" exists, ITCH's own chat lines go there so they stay readable
+-- instead of flying past in the main chat; otherwise the default frame.
 -- ---------------------------------------------------------------------------
-
--- pcall wrapper used for every client call outside Adapter's own helpers.
--- Returns ok, result... — callers must treat ok==false as "unknown", never
--- as "zero" (Talented's rule: incomplete data is never silently zero).
-function ITCH.SafeCall(fn, ...)
-    if type(fn) ~= "function" then return false end
-    return pcall(fn, ...)
-end
-
--- Forever can hand addons sealed/secret values that throw when compared,
--- added or indexed. Guard before touching any client-sourced value.
--- TODO-PROBE: issecretvalue availability/name on the Forever client.
-function ITCH.IsSealed(value)
-    if type(issecretvalue) == "function" then
-        local ok, sealed = pcall(issecretvalue, value)
-        if ok then return sealed == true end
-    end
-    return false
-end
-
--- Chat output. While ITCH is in testing builds, route to the chat frame
--- named "Test" when it exists (standing Ideal-family convention,
--- 2026-11-27), falling back to the default frame. Release builds revert
--- to the default frame only.
-function ITCH.Print(msg)
-    local frame = DEFAULT_CHAT_FRAME
-    for i = 1, NUM_CHAT_WINDOWS or 0 do
-        local f = _G["ChatFrame" .. i]
-        if f and f.GetName and FCF_GetChatWindowInfo then
-            local name = FCF_GetChatWindowInfo(i)
-            if name == "Test" then frame = f break end
+local function FindTestFrame()
+    if type(FCF_GetChatWindowInfo) ~= "function" then return nil end
+    for i = 1, 10 do
+        local name = FCF_GetChatWindowInfo(i)
+        if name == "Test" then
+            return _G["ChatFrame" .. i]
         end
     end
-    if frame then frame:AddMessage("|cff33ff99ITCH:|r " .. tostring(msg)) end
+    return nil
+end
+
+function ITCH.Print(msg)
+    local frame = FindTestFrame() or DEFAULT_CHAT_FRAME
+    if frame and frame.AddMessage then
+        frame:AddMessage("|cff66ccff" .. ITCH.NAME .. ":|r " .. tostring(msg))
+    end
 end
 
 -- ---------------------------------------------------------------------------
--- Bootstrap
+-- What's New — one chat line on the first login after an update, once per
+-- revision, account-wide. Fresh installs are silent: the very first run
+-- records the current version as already seen.
 -- ---------------------------------------------------------------------------
+ITCH.WHATS_NEW = {
+    {
+        version = "1.0.0",
+        lines = {
+            "Complete rewrite. The Talents tab now shows your real tree in two panels: your live build beside a free-planning sandbox (no point limit — plan any build, the tree's own rules still apply), with a plain-English summary under each panel and a gain / loss / changed comparison between them.",
+            "Lock a build as a guide and ITCH shows your progress toward it and names the next point; a level slider shows which guide talents a character of a given level would have reached.",
+            "Import and export on both tabs: Wowhead Forever, Icy Veins and Mobalytics links, the game's own build string, and ITCH's own string. Builds can be saved per class.",
+            "New Legacy tab: your three Legacy trees in the same two-panel shape, with a free-planning sandbox, summaries, and comparison. Effect lines for Legacy perks are being catalogued — anything not yet verified says so instead of guessing.",
+            "Minimap button (the game's talents icon) opens the window; it can be hidden from the tick box at the bottom of the window, and /itch always brings the window back.",
+        },
+    },
+}
 
-local boot = CreateFrame("Frame")
-boot:RegisterEvent("ADDON_LOADED")
-boot:RegisterEvent("PLAYER_LOGIN")
-boot:SetScript("OnEvent", function(_, event, arg1)
+local function CheckWhatsNew()
+    local db = ITCH.Store and ITCH.Store.db
+    if not db then return end
+    db.whatsNewSeen = db.whatsNewSeen or {}
+    if not db.everInstalled then
+        -- Fresh install: stay silent, mark the shipped version as seen.
+        db.everInstalled = true
+        db.whatsNewSeen[ITCH.VERSION] = true
+        return
+    end
+    if not db.whatsNewSeen[ITCH.VERSION] then
+        db.whatsNewSeen[ITCH.VERSION] = true
+        ITCH.Print("Updated to " .. ITCH.VERSION ..
+            " — see the What's New tab in the /itch window for what changed.")
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Slash command. The usage text advertises only what exists in this build.
+-- ---------------------------------------------------------------------------
+SLASH_ITCH1 = "/itch"
+SlashCmdList["ITCH"] = function(msg)
+    msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local cmd = msg:lower()
+    if cmd == "" or cmd == "talents" then
+        ITCH.UI.Toggle("talents")
+    elseif cmd == "legacy" then
+        ITCH.UI.Toggle("legacy")
+    else
+        ITCH.Print("Usage: /itch — open the window · /itch legacy — open on the Legacy tab")
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Titan / LibDataBroker launcher feed. Registered only when a broker
+-- library is already present (Titan Panel provides one); absent = silent.
+-- The feed is a launcher: full addon name, single click opens the window.
+-- ---------------------------------------------------------------------------
+local function RegisterBrokerFeed()
+    if type(LibStub) ~= "function" then return end
+    local ok, LDB = pcall(LibStub, "LibDataBroker-1.1", true)
+    if not ok or not LDB or not LDB.NewDataObject then return end
+    if LDB:GetDataObjectByName(ITCH.NAME) then return end
+    LDB:NewDataObject(ITCH.NAME, {
+        type = "launcher",
+        text = ITCH.NAME,
+        label = ITCH.NAME,
+        icon = "Interface\\Icons\\INV_Misc_Book_09",
+        OnClick = function() ITCH.UI.Toggle("talents") end,
+        OnTooltipShow = function(tooltip)
+            tooltip:AddLine(ITCH.NAME .. " " .. ITCH.VERSION)
+            tooltip:AddLine("Click: open the addon window.", 1, 1, 1)
+        end,
+    })
+end
+
+-- ---------------------------------------------------------------------------
+-- Events
+-- ---------------------------------------------------------------------------
+local events = CreateFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
+events:RegisterEvent("PLAYER_LOGIN")
+events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
-        ITCH.Store.Init()          -- SavedVariables schema + migrations
-        ITCH.Adapter.Probe()       -- record which client calls exist (SavedVariables diag)
+        ITCH.Store.Init()
     elseif event == "PLAYER_LOGIN" then
-        ITCH.UI.Build()            -- window skeleton (hidden until opened)
-        ITCH.Minimap.Build()       -- minimap button + LibDataBroker feed
-        ITCH.Guide.OnLogin()       -- restore lock/Auto state for this char + spec group
-        ITCH.Print("loaded. /itch to open.")
+        CheckWhatsNew()
+        RegisterBrokerFeed()
+        if ITCH.Minimap then ITCH.Minimap.ApplyVisibility() end
     end
 end)
 
-SLASH_ITCH1 = "/itch"
-SlashCmdList["ITCH"] = function(msg)
-    msg = (msg or ""):lower():match("^%s*(.-)%s*$")
-    if msg == "legacy" then
-        ITCH.UI.Show("legacy")
-    elseif msg == "talents" or msg == "" then
-        ITCH.UI.Show("talents")
-    else
-        ITCH.Print("Usage: /itch | /itch legacy")
-    end
-end
+ITCH.Core = { CheckWhatsNew = CheckWhatsNew }

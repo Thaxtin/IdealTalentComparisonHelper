@@ -1,429 +1,408 @@
--- Ideal Talent Comparison Helper (ITCH) — Model.lua
--- The build data model. Pure data + pure functions: no game API here
--- (Adapter owns the client), no UI here.
+-- Ideal Talent Comparison Helper — Model.lua
+-- Pure build logic: no game API, no frames. A "build" is a set of
+-- (entry, rank) picks over a catalog's nodes, plus the order the points
+-- were placed in (real, or derived and disclosed as derived).
 --
--- A build is NOT just node->rank. Choice nodes pick an ENTRY, and the two
--- entries have different effects — so the model stores entry + rank from
--- day one (gap analysis 3.5), or a diff could report "no change" where
--- the player actually swapped a choice and gained/lost an effect.
---
--- Build shape:
---   {
---     id        = "b" .. counter/timestamp string,
---     kind      = "talents" | "legacy",
---     classFile = "WARLOCK" (talents) | nil (legacy),
---     name      = auto-name, user-editable,
---     source    = "Live" | "Manual" | "Wowhead Forever" | "Icy Veins"
---                 | "Mobalytics" | "ITCH" | ...,
---     ranks     = { [nodeID] = { entry = entryID, rank = n } },
---     order     = { nodeID, nodeID, ... }  -- learning order, may be nil
---     hasOrder  = true | false,            -- order-less imports (the
---                 -- game's v9_ code, several sites) MUST say so; a
---                 -- derived order is stored with derivedOrder = true
---                 -- and disclosed in the guide view (gap 3.2).
---     derivedOrder = true | nil,
---   }
+-- Sandbox policy (settled design): FREE planning — there is no point
+-- budget in a sandbox. The tree's own structure is still enforced:
+-- per-entry max rank, point gates, and prerequisite edges. An edit that
+-- would break the structure is refused with a plain reason and changes
+-- nothing. Removing points is refused only when it would strand a
+-- dependent talent (the client rule peers describe: refunds can't
+-- strand a perk).
 
-ITCH.Model = {}
-local M = ITCH.Model
+local _, ITCH = ...
 
-local buildCounter = 0
-function M.NewBuild(kind, classFile, source)
-    buildCounter = buildCounter + 1
+local Model = {}
+ITCH.Model = Model
+
+function Model.NewBuild(label, source)
     return {
-        id = "b" .. tostring(time()) .. "-" .. buildCounter,
-        kind = kind,
-        classFile = classFile,
-        source = source or "Manual",
-        name = nil, -- filled by M.AutoName once ranks exist
-        ranks = {},
-        order = nil,
-        hasOrder = false,
-        derivedOrder = nil,
+        label = label or "Build",
+        source = source or "sandbox",
+        nodes = {},          -- [nodeID] = { entry = entryID, rank = n }
+        order = {},          -- one nodeID per point placed, in order
+        orderDerived = false,
     }
 end
 
-function M.Clone(build)
-    local out = M.NewBuild(build.kind, build.classFile, build.source)
-    out.name = build.name
-    out.hasOrder = build.hasOrder
-    out.derivedOrder = build.derivedOrder
-    for nodeID, r in pairs(build.ranks) do
-        out.ranks[nodeID] = { entry = r.entry, rank = r.rank }
+function Model.Clone(build)
+    local out = {
+        label = build.label, source = build.source,
+        nodes = {}, order = {}, orderDerived = build.orderDerived or false,
+    }
+    for nodeID, pick in pairs(build.nodes) do
+        out.nodes[nodeID] = { entry = pick.entry, rank = pick.rank }
     end
-    if build.order then
-        out.order = {}
-        for i, n in ipairs(build.order) do out.order[i] = n end
-    end
+    for i, nodeID in ipairs(build.order or {}) do out.order[i] = nodeID end
     return out
 end
 
-function M.TotalPoints(build)
+-- The live build, read off a catalog's committed state.
+function Model.BuildFromCatalog(catalog, label)
+    local build = Model.NewBuild(label or "Live", "live")
+    for _, nodeID in ipairs(catalog.nodeOrder) do
+        local node = catalog.nodes[nodeID]
+        if node and (node.committedRank or 0) > 0 and node.committedEntry then
+            build.nodes[nodeID] = { entry = node.committedEntry, rank = node.committedRank }
+            for _ = 1, node.committedRank do
+                build.order[#build.order + 1] = nodeID
+            end
+        end
+    end
+    -- Live placement order is not recorded by the client; the order we
+    -- carry for a live build is derived from the tree walk.
+    build.orderDerived = true
+    return build
+end
+
+function Model.GetRank(build, nodeID)
+    local pick = build.nodes[nodeID]
+    return pick and pick.rank or 0
+end
+
+function Model.GetEntry(build, nodeID)
+    local pick = build.nodes[nodeID]
+    return pick and pick.entry or nil
+end
+
+function Model.PointsPlaced(build)
     local total = 0
-    for _, r in pairs(build.ranks) do total = total + (r.rank or 0) end
+    for _, pick in pairs(build.nodes) do total = total + (pick.rank or 0) end
     return total
 end
 
--- Per-tree point split, e.g. { 46, 5, 0 } in tree order, given a catalog
--- (Adapter shape). Trees with no catalog entry are skipped, never
--- invented.
-function M.Split(build, catalog)
-    local split = {}
-    if not catalog or not catalog.trees then return split end
-    for treeIndex, tree in ipairs(catalog.trees) do
-        local n = 0
-        for nodeID in pairs(tree.nodes or {}) do
-            local r = build.ranks[nodeID]
-            if r then n = n + (r.rank or 0) end
+function Model.PointsInGroup(build, catalog, groupIndex, excludeNodeID)
+    local total = 0
+    for nodeID, pick in pairs(build.nodes) do
+        if nodeID ~= excludeNodeID then
+            local node = catalog.nodes[nodeID]
+            if node and node.groupIndex == groupIndex then
+                total = total + (pick.rank or 0)
+            end
         end
-        split[treeIndex] = n
     end
-    return split
+    return total
 end
 
-function M.SplitString(build, catalog)
-    local split = M.Split(build, catalog)
+function Model.Split(build, catalog)
+    local split, names = {}, {}
+    for gi, group in ipairs(catalog.groups) do
+        split[gi] = Model.PointsInGroup(build, catalog, gi)
+        names[gi] = group.name
+    end
+    return split, names
+end
+
+function Model.SplitString(build, catalog)
+    local split, names = Model.Split(build, catalog)
     local parts = {}
-    for i = 1, #split do parts[#parts + 1] = tostring(split[i]) end
-    return table.concat(parts, "/")
-end
-
--- Dominant tree name (the "spec") — used by the Titan bar and auto-names.
--- Ties return nil rather than an arbitrary winner: a 25/26 hybrid has no
--- honest spec name (gap 2.6); callers fall back to the split alone.
-function M.DominantTree(build, catalog)
-    local split = M.Split(build, catalog)
-    local best, bestIdx, tied = 0, nil, false
-    for i, n in ipairs(split) do
-        if n > best then best, bestIdx, tied = n, i, false
-        elseif n == best and n > 0 then tied = true end
+    for gi in ipairs(catalog.groups) do
+        parts[#parts + 1] = (names[gi] or "") .. " " .. tostring(split[gi])
     end
-    if not bestIdx or tied then return nil end
-    local tree = catalog.trees[bestIdx]
-    return tree and tree.name or nil
+    return table.concat(parts, " · ")
 end
 
--- Auto-name: source + spec (when one honestly exists) + per-tree split,
--- e.g. "Icy Veins — Demonology 46/5/0". Two imports from the same site
--- differ by their split, which source alone could not do. The name is a
--- default only — always user-editable, and the detected source is shown
--- for correction BEFORE the name is generated (gap 3.10).
-function M.AutoName(build, catalog)
-    local parts = { build.source or "Manual" }
-    local spec = M.DominantTree(build, catalog)
-    if spec then parts[#parts + 1] = spec end
-    local split = M.SplitString(build, catalog)
-    if split ~= "" then parts[#parts + 1] = split end
-    return table.concat(parts, " — ")
+-- Auto-name: source + the tree with the most points + per-tree split,
+-- e.g. "Imported — Demonology — 10/15/0". Editable by the user on save.
+function Model.AutoName(build, catalog, sourceLabel)
+    local split, names = Model.Split(build, catalog)
+    local bestGi, best = 1, -1
+    local digits = {}
+    for gi in ipairs(catalog.groups) do
+        digits[#digits + 1] = tostring(split[gi])
+        if split[gi] > best then best, bestGi = split[gi], gi end
+    end
+    local spec = names[bestGi] or ""
+    return string.format("%s — %s — %s",
+        sourceLabel or "Build", spec, table.concat(digits, "/"))
 end
 
--- Is build A a subset of build B (every rank in A <= B, same entries)?
--- The guide's divergence check and Apply's add-only pre-flight both
--- depend on this (gap 3.1, MYTalent's superset rule).
-function M.IsSubset(a, b)
-    for nodeID, r in pairs(a.ranks) do
-        local rb = b.ranks[nodeID]
-        if not rb or rb.entry ~= r.entry or (rb.rank or 0) < (r.rank or 0) then
-            return false, nodeID
+-- ---------------------------------------------------------------------------
+-- Validation. Returns true, or false + a plain-language reason.
+-- ---------------------------------------------------------------------------
+local function NodeName(catalog, nodeID)
+    local node = catalog.nodes[nodeID]
+    if node and node.entries[1] then return node.entries[1].name or ("node " .. nodeID) end
+    return "node " .. tostring(nodeID)
+end
+Model.NodeName = NodeName
+
+function Model.Validate(catalog, build)
+    for nodeID, pick in pairs(build.nodes) do
+        local node = catalog.nodes[nodeID]
+        if not node then
+            return false, "this build names a talent that isn't in the tree"
+        end
+        local entry = node.entryByID[pick.entry]
+        if not entry then
+            return false, NodeName(catalog, nodeID) .. " has a choice that isn't in the tree"
+        end
+        if (pick.rank or 0) < 0 or (pick.rank or 0) > (entry.maxRanks or node.maxRanks or 0) then
+            return false, NodeName(catalog, nodeID) .. " is past its maximum rank"
+        end
+        if (pick.rank or 0) > 0 then
+            -- Point gates: points from OTHER nodes in the same tree must
+            -- already meet the requirement (a talent never unlocks its
+            -- own gate).
+            for _, gate in ipairs(node.gates) do
+                local spent = Model.PointsInGroup(build, catalog, node.groupIndex, nodeID)
+                if spent < gate.required then
+                    return false, string.format(
+                        "%s needs %d points spent in %s first (this build has %d there)",
+                        NodeName(catalog, nodeID), gate.required,
+                        catalog.groups[node.groupIndex].name, spent)
+                end
+            end
+            -- Prerequisite edges into this node.
+            local parents = catalog.parents[nodeID] or {}
+            local required, sufficient = {}, {}
+            for _, p in ipairs(parents) do
+                if p.type == 3 then required[#required + 1] = p.from
+                elseif p.type == 2 then sufficient[#sufficient + 1] = p.from end
+            end
+            for _, fromID in ipairs(required) do
+                if Model.GetRank(build, fromID) < 1 then
+                    return false, string.format("%s requires %s first",
+                        NodeName(catalog, nodeID), NodeName(catalog, fromID))
+                end
+            end
+            if #sufficient > 0 and #required == 0 then
+                local any = false
+                for _, fromID in ipairs(sufficient) do
+                    if Model.GetRank(build, fromID) >= 1 then any = true break end
+                end
+                if not any then
+                    return false, string.format("%s requires one of its preceding talents first",
+                        NodeName(catalog, nodeID))
+                end
+            end
         end
     end
     return true
 end
 
 -- ---------------------------------------------------------------------------
--- Sandbox rules (build 0.2.0)
---
--- The sandbox pane enforces the same rules the game enforces, from the
--- data the Adapter's live walk carries:
---   * BUDGET — the build may never hold more points than the budget
---     (live spent + unspent from the tree currency; never from level).
---   * MAX RANK — per node (or per chosen entry on choice nodes).
---   * ROW GATES — a node whose conditions carry spentAmountRequired
---     (Adapter resolves them into node.gates / entry.gates) may hold
---     points only while its tree's total spent meets the requirement.
---     Gate semantics: the requirement counts the tree's TOTAL points
---     including the gated node's own (the client's condition is a
---     spent-in-tree check); ADDING the first point is stricter — the
---     points must already be in the tree from OTHER nodes, because the
---     gated node's own first point cannot unlock itself.
---   * PREREQUISITE EDGES — from visibleEdges (MYTalent's reading:
---     type 2 = sufficient, type 3 = required). A node with incoming
---     REQUIRED edges needs EVERY such parent at rank >= 1; a node with
---     incoming SUFFICIENT edges needs AT LEAST ONE such parent at
---     rank >= 1. Both sets apply when both exist.
--- Every edit is tentative: the change is applied, the whole build is
--- re-validated, and any failure reverts the edit and returns a plain
--- reason for the pane's status line. No silent failures, no dead ends.
+-- Edits. Each returns true, or false + reason, and changes nothing on
+-- failure. The panel layer snapshots builds for Undo.
 -- ---------------------------------------------------------------------------
+function Model.TryAddPoint(catalog, build, nodeID, entryID)
+    local node = catalog.nodes[nodeID]
+    if not node then return false, "that talent isn't in the tree" end
+    local pick = build.nodes[nodeID]
+    local entry = entryID or (pick and pick.entry) or node.entries[1].entryID
+    if pick and entry ~= pick.entry then
+        return false, "that talent already has a different choice picked — switch the choice instead"
+    end
+    local entryDef = node.entryByID[entry]
+    if not entryDef then return false, "that choice isn't in the tree" end
+    local maxRank = entryDef.maxRanks or node.maxRanks or 0
+    if (pick and pick.rank or 0) >= maxRank then
+        return false, NodeName(catalog, nodeID) .. " is already at its maximum rank"
+    end
+    local trial = Model.Clone(build)
+    trial.nodes[nodeID] = { entry = entry, rank = (pick and pick.rank or 0) + 1 }
+    local ok, reason = Model.Validate(catalog, trial)
+    if not ok then return false, reason end
+    build.nodes[nodeID] = trial.nodes[nodeID]
+    build.order[#build.order + 1] = nodeID
+    return true
+end
 
--- Which tree (catalog index) a node belongs to.
-function M.TreeIndexOf(catalog, nodeID)
-    if not catalog or not catalog.trees then return nil end
-    for treeIndex, tree in ipairs(catalog.trees) do
-        if tree.nodes and tree.nodes[nodeID] then return treeIndex end
+function Model.TryRemovePoint(catalog, build, nodeID)
+    local pick = build.nodes[nodeID]
+    if not pick or (pick.rank or 0) <= 0 then
+        return false, "there is no point there to remove"
+    end
+    local trial = Model.Clone(build)
+    if pick.rank <= 1 then
+        trial.nodes[nodeID] = nil
+    else
+        trial.nodes[nodeID] = { entry = pick.entry, rank = pick.rank - 1 }
+    end
+    -- Removing the LAST point of a node removes it from the order tail;
+    -- removing one of several trims one occurrence. Rebuild the order
+    -- from the trial's tail backwards for exactness.
+    local ok, reason = Model.Validate(catalog, trial)
+    if not ok then
+        return false, "removing that point would break the build: " .. reason
+    end
+    build.nodes[nodeID] = trial.nodes[nodeID]
+    for i = #(build.order or {}), 1, -1 do
+        if build.order[i] == nodeID then
+            table.remove(build.order, i)
+            break
+        end
+    end
+    return true
+end
+
+function Model.TrySwitchChoice(catalog, build, nodeID, entryID)
+    local node = catalog.nodes[nodeID]
+    if not node then return false, "that talent isn't in the tree" end
+    if #node.entries < 2 then return false, "that talent has no choice to switch" end
+    if not node.entryByID[entryID] then return false, "that choice isn't in the tree" end
+    local pick = build.nodes[nodeID]
+    if pick and pick.entry == entryID then
+        return false, "that choice is already picked"
+    end
+    local trial = Model.Clone(build)
+    local rank = pick and pick.rank or 0
+    local maxRank = node.entryByID[entryID].maxRanks or node.maxRanks or 0
+    if rank > maxRank then rank = maxRank end
+    if rank > 0 then
+        trial.nodes[nodeID] = { entry = entryID, rank = rank }
+    else
+        trial.nodes[nodeID] = nil
+        -- Remember the pick for the next add: stored as a rank-0 marker
+        -- is not allowed in builds, so keep it on the trial via a side
+        -- table the panel reads.
+        trial.choiceMemory = trial.choiceMemory or {}
+        trial.choiceMemory[nodeID] = entryID
+    end
+    local ok, reason = Model.Validate(catalog, trial)
+    if not ok then return false, reason end
+    build.nodes[nodeID] = trial.nodes[nodeID]
+    build.choiceMemory = trial.choiceMemory
+    return true
+end
+
+-- The entry a fresh add on this node should use (respects choice memory).
+function Model.EntryForAdd(build, node)
+    local pick = build.nodes[node.ID]
+    if pick then return pick.entry end
+    if build.choiceMemory and build.choiceMemory[node.ID] then
+        return build.choiceMemory[node.ID]
+    end
+    return node.entries[1] and node.entries[1].entryID or nil
+end
+
+-- ---------------------------------------------------------------------------
+-- Subset / divergence (guide integrity). Live ⊆ guide means: every node
+-- the live build holds is held by the guide at the same entry and at
+-- least the same rank.
+-- Returns true, or false + the first diverging nodeID + reason.
+-- ---------------------------------------------------------------------------
+function Model.CheckSubset(catalog, live, guide)
+    for nodeID, pick in pairs(live.nodes) do
+        if (pick.rank or 0) > 0 then
+            local g = guide.nodes[nodeID]
+            if not g then
+                return false, nodeID, string.format(
+                    "your live build has %s, which the guide doesn't take at all",
+                    NodeName(catalog, nodeID))
+            end
+            if g.entry ~= pick.entry then
+                return false, nodeID, string.format(
+                    "your live build picked a different choice of %s than the guide",
+                    NodeName(catalog, nodeID))
+            end
+            if (g.rank or 0) < pick.rank then
+                return false, nodeID, string.format(
+                    "your live build has more points in %s than the guide",
+                    NodeName(catalog, nodeID))
+            end
+        end
+    end
+    return true
+end
+
+-- Points of the live build that match the guide (same node, same entry,
+-- up to the guide's rank), over the guide's total points.
+function Model.GuideProgress(live, guide)
+    local total, matched = 0, 0
+    for nodeID, g in pairs(guide.nodes) do
+        total = total + (g.rank or 0)
+        local l = live.nodes[nodeID]
+        if l and l.entry == g.entry then
+            matched = matched + math.min(l.rank or 0, g.rank or 0)
+        end
+    end
+    return matched, total
+end
+
+-- The next point the guide wants that the live build doesn't have yet,
+-- following the guide's placement order. Returns nodeID, entryID — or
+-- nil when the guide is complete.
+function Model.NextGuidePoint(live, guide)
+    local counted = {}
+    for _, nodeID in ipairs(guide.order or {}) do
+        counted[nodeID] = (counted[nodeID] or 0) + 1
+        local g = guide.nodes[nodeID]
+        local l = live.nodes[nodeID]
+        if g and (not l or l.entry ~= g.entry or (l.rank or 0) < counted[nodeID]) then
+            return nodeID, g.entry
+        end
+    end
+    -- No recorded order: fall back to any unmet node.
+    if not guide.order or #guide.order == 0 then
+        for nodeID, g in pairs(guide.nodes) do
+            local l = live.nodes[nodeID]
+            if (g.rank or 0) > 0 and (not l or l.entry ~= g.entry or (l.rank or 0) < g.rank) then
+                return nodeID, g.entry
+            end
+        end
     end
     return nil
 end
 
--- Points spent in one tree of the catalog.
-function M.TreeSpent(build, catalog, treeIndex)
-    local tree = catalog and catalog.trees and catalog.trees[treeIndex]
-    if not tree then return 0 end
-    local n = 0
-    for nodeID in pairs(tree.nodes or {}) do
-        local r = build.ranks[nodeID]
-        if r then n = n + (r.rank or 0) end
-    end
-    return n
-end
-
--- Incoming prerequisite edges for a node, split by kind:
--- { required = { parentNodeID, ... }, sufficient = { parentNodeID, ... } }
--- (visibleEdges live on the PARENT and point at their children, so the
--- index is built by scanning every node's edges.)
-function M.IncomingEdges(catalog, nodeID)
-    local out = { required = {}, sufficient = {} }
-    if not catalog or not catalog.nodeByID then return out end
-    for parentID, parent in pairs(catalog.nodeByID) do
-        for _, edge in ipairs(parent.edges or {}) do
-            if edge.to == nodeID then
-                if edge.type == 3 then
-                    out.required[#out.required + 1] = parentID
-                elseif edge.type == 2 then
-                    out.sufficient[#out.sufficient + 1] = parentID
+-- Derive a placement order for a build that has none (imports from
+-- formats that carry ranks only). Greedy replay: sorted by group, row,
+-- column, adding points only while the build stays valid. The result is
+-- disclosed as derived wherever the build is shown or saved.
+function Model.DeriveOrder(catalog, build)
+    local sorted = {}
+    for nodeID in pairs(build.nodes) do sorted[#sorted + 1] = nodeID end
+    table.sort(sorted, function(a, b)
+        local na, nb = catalog.nodes[a], catalog.nodes[b]
+        if na.groupIndex ~= nb.groupIndex then return na.groupIndex < nb.groupIndex end
+        if na.posY ~= nb.posY then return na.posY < nb.posY end
+        return na.posX < nb.posX
+    end)
+    local trial = Model.NewBuild(build.label, build.source)
+    local progress = true
+    while progress do
+        progress = false
+        for _, nodeID in ipairs(sorted) do
+            local want = build.nodes[nodeID]
+            local have = trial.nodes[nodeID]
+            if want and (not have or have.rank < want.rank) then
+                if Model.TryAddPoint(catalog, trial, nodeID, want.entry) then
+                    progress = true
                 end
             end
         end
     end
-    table.sort(out.required)
-    table.sort(out.sufficient)
-    return out
+    -- The replay must reproduce the build exactly, or the build itself
+    -- is invalid (the caller validates first, so this is a safety net).
+    for nodeID, want in pairs(build.nodes) do
+        local have = trial.nodes[nodeID]
+        if not have or have.rank ~= want.rank or have.entry ~= want.entry then
+            return nil
+        end
+    end
+    return trial.order
 end
 
--- The point gates applying to a node at a given entry: the node's own
--- gates plus the chosen entry's gates (entry-level conditions are
--- peer-evidenced; the Adapter resolves both into .gates).
-local function nodeGates(node, entryID)
-    local gates = {}
-    for _, g in ipairs(node.gates or {}) do gates[#gates + 1] = g end
-    local entry = entryID and node.entries and node.entries[entryID]
-    if entry then
-        for _, g in ipairs(entry.gates or {}) do gates[#gates + 1] = g end
+-- Serialise a build into the plain record Store keeps / exporters read.
+function Model.ToRecord(build)
+    local rec = {
+        label = build.label, source = build.source,
+        nodes = {}, order = {}, orderDerived = build.orderDerived or false,
+    }
+    for nodeID, pick in pairs(build.nodes) do
+        rec.nodes[nodeID] = { entry = pick.entry, rank = pick.rank }
     end
-    return gates
+    for i, nodeID in ipairs(build.order or {}) do rec.order[i] = nodeID end
+    return rec
 end
 
-local function nodeName(catalog, nodeID, entryID)
-    local node = catalog and catalog.nodeByID
-        and catalog.nodeByID[nodeID] or nil
-    if not node then return "Unknown talent" end
-    local entry = entryID and node.entries and node.entries[entryID]
-    return (entry and entry.name) or node.name or "Unknown talent"
-end
-
--- Check ONE node at its rank in the build (rank 0 always passes).
--- Returns true, or false + a plain reason naming the node and what it
--- needs. Gate check here is the TOTAL form (tree total including the
--- node's own points >= required); TryAddPoint adds the stricter
--- first-point rule on top.
-function M.CheckNode(build, catalog, nodeID)
-    local r = build.ranks[nodeID]
-    if not r or (r.rank or 0) <= 0 then return true end
-    local node = catalog.nodeByID and catalog.nodeByID[nodeID]
-    if not node then return false, "That talent isn't in the tree." end
-    local name = nodeName(catalog, nodeID, r.entry)
-    -- Row gates.
-    local treeIndex = M.TreeIndexOf(catalog, nodeID)
-    if treeIndex then
-        local spent = M.TreeSpent(build, catalog, treeIndex)
-        for _, gate in ipairs(nodeGates(node, r.entry)) do
-            if gate.required and spent < gate.required then
-                local tree = catalog.trees[treeIndex]
-                return false, string.format(
-                    "%s requires %d points in %s.",
-                    name, gate.required, (tree and tree.name) or "its tree")
-            end
-        end
+function Model.FromRecord(rec, labelOverride)
+    local build = Model.NewBuild(labelOverride or rec.label or "Build", rec.source or "saved")
+    for nodeID, pick in pairs(rec.nodes or {}) do
+        build.nodes[nodeID] = { entry = pick.entry, rank = pick.rank }
     end
-    -- Prerequisite edges.
-    local incoming = M.IncomingEdges(catalog, nodeID)
-    for _, parentID in ipairs(incoming.required) do
-        local pr = build.ranks[parentID]
-        if not pr or (pr.rank or 0) < 1 then
-            return false, string.format("%s requires %s.",
-                name, nodeName(catalog, parentID,
-                    pr and pr.entry or nil))
-        end
-    end
-    if #incoming.sufficient > 0 then
-        local any = false
-        for _, parentID in ipairs(incoming.sufficient) do
-            local pr = build.ranks[parentID]
-            if pr and (pr.rank or 0) >= 1 then any = true break end
-        end
-        if not any then
-            local names = {}
-            for _, parentID in ipairs(incoming.sufficient) do
-                local pr = build.ranks[parentID]
-                names[#names + 1] = nodeName(catalog, parentID,
-                    pr and pr.entry or nil)
-            end
-            return false, string.format("%s requires one of: %s.",
-                name, table.concat(names, ", "))
-        end
-    end
-    return true
-end
-
--- Validate a whole build: budget (when given) + every held node.
--- Deterministic order (tree order, then nodeID) so the reported
--- reason is stable. Returns true, or false + reason + offending nodeID.
-function M.ValidateBuild(build, catalog, budget)
-    if budget and M.TotalPoints(build) > budget then
-        return false, "That build spends more points than you have.", nil
-    end
-    local ordered = {}
-    if catalog and catalog.trees then
-        for _, tree in ipairs(catalog.trees) do
-            local ids = {}
-            for nodeID in pairs(tree.nodes or {}) do
-                if build.ranks[nodeID] then ids[#ids + 1] = nodeID end
-            end
-            table.sort(ids)
-            for _, nodeID in ipairs(ids) do
-                ordered[#ordered + 1] = nodeID
-            end
-        end
-    else
-        for nodeID in pairs(build.ranks) do
-            ordered[#ordered + 1] = nodeID
-        end
-        table.sort(ordered)
-    end
-    for _, nodeID in ipairs(ordered) do
-        local ok, reason = M.CheckNode(build, catalog, nodeID)
-        if not ok then return false, reason, nodeID end
-    end
-    return true
-end
-
--- Add one point (or pick/switch a choice entry). entryID nil keeps the
--- current entry (or takes the node's first entry). Clicking the OTHER
--- entry of a choice node that already holds points SWITCHES the choice
--- at the same rank instead of adding. Returns true, or false + reason;
--- on failure the build is left exactly as it was.
-function M.TryAddPoint(build, catalog, nodeID, entryID, budget)
-    local node = catalog and catalog.nodeByID
-        and catalog.nodeByID[nodeID] or nil
-    if not node then return false, "That talent isn't in the tree." end
-    local current = build.ranks[nodeID]
-    local curRank = current and current.rank or 0
-    local curEntry = current and current.entry or nil
-    local targetEntry = entryID or curEntry
-    if not targetEntry then
-        targetEntry = node.entryIDs and node.entryIDs[1] or nil
-    end
-    local name = nodeName(catalog, nodeID, targetEntry)
-
-    -- Choice switch: different entry, points already placed.
-    if targetEntry and curEntry and targetEntry ~= curEntry
-        and curRank > 0 then
-        build.ranks[nodeID] = { entry = targetEntry, rank = curRank }
-        local ok, reason = M.ValidateBuild(build, catalog, budget)
-        if not ok then
-            build.ranks[nodeID] = current
-            return false, reason
-        end
-        return true
-    end
-
-    local entry = targetEntry and node.entries
-        and node.entries[targetEntry] or nil
-    local maxRank = (entry and entry.maxRank) or node.maxRank or 0
-    if maxRank <= 0 then
-        return false, name .. " can't take points."
-    end
-    if curRank >= maxRank then
-        return false, name .. " is already at max rank."
-    end
-    if budget and M.TotalPoints(build) >= budget then
-        return false, "No points left to spend."
-    end
-    -- Stricter first-point gate rule: the gated node's own first point
-    -- cannot count toward its own gate — the points must already be in
-    -- the tree from other nodes.
-    if curRank == 0 then
-        local treeIndex = M.TreeIndexOf(catalog, nodeID)
-        if treeIndex then
-            local spentOthers = M.TreeSpent(build, catalog, treeIndex)
-            for _, gate in ipairs(nodeGates(node, targetEntry)) do
-                if gate.required and spentOthers < gate.required then
-                    local tree = catalog.trees[treeIndex]
-                    return false, string.format(
-                        "%s requires %d points in %s.",
-                        name, gate.required,
-                        (tree and tree.name) or "its tree")
-                end
-            end
-        end
-    end
-    build.ranks[nodeID] = { entry = targetEntry, rank = curRank + 1 }
-    local ok, reason = M.ValidateBuild(build, catalog, budget)
-    if not ok then
-        if current then build.ranks[nodeID] = current
-        else build.ranks[nodeID] = nil end
-        return false, reason
-    end
-    return true
-end
-
--- Remove one point. If another held talent depends on this one (edge
--- or gate), the removal is refused and the reason names the dependent
--- talent's unmet need. Returns true, or false + reason; on failure the
--- build is left exactly as it was.
-function M.TryRemovePoint(build, catalog, nodeID)
-    local node = catalog and catalog.nodeByID
-        and catalog.nodeByID[nodeID] or nil
-    if not node then return false, "That talent isn't in the tree." end
-    local current = build.ranks[nodeID]
-    if not current or (current.rank or 0) <= 0 then
-        return false, "No points in "
-            .. nodeName(catalog, nodeID, current and current.entry or nil)
-            .. " to remove."
-    end
-    if current.rank <= 1 then
-        build.ranks[nodeID] = nil
-    else
-        build.ranks[nodeID] = { entry = current.entry,
-                                rank = current.rank - 1 }
-    end
-    local ok, reason, badNode = M.ValidateBuild(build, catalog, nil)
-    if not ok then
-        build.ranks[nodeID] = current
-        if badNode and badNode ~= nodeID then
-            return false, "Can't remove — " .. reason
-        end
-        return false, reason
-    end
-    return true
-end
-
--- Replay the first N learning-order steps: the build "at level N" for
--- the talent-side level slider (zTalentPlanner's sequence model).
--- Order-less builds return nil — the caller must say why, not guess.
-function M.BuildAtStep(build, stepCount)
-    if not build.hasOrder or not build.order then return nil end
-    local out = M.NewBuild(build.kind, build.classFile, build.source)
-    out.name = build.name
-    for i = 1, math.min(stepCount, #build.order) do
-        local nodeID = build.order[i]
-        local src = build.ranks[nodeID]
-        if src then
-            local cur = out.ranks[nodeID]
-            local rank = (cur and cur.rank or 0) + 1
-            if rank > (src.rank or 0) then rank = src.rank end
-            out.ranks[nodeID] = { entry = src.entry, rank = rank }
-        end
-    end
-    return out
+    for i, nodeID in ipairs(rec.order or {}) do build.order[i] = nodeID end
+    build.orderDerived = rec.orderDerived or false
+    return build
 end

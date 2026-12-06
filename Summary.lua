@@ -1,203 +1,153 @@
--- Ideal Talent Comparison Helper (ITCH) — Summary.lua
--- The effect summary engine: turns a build (Model.lua) + the live catalog
--- (Adapter.lua) + the effect DB into plain-English lines, and diffs two
--- builds into a gain/loss list. Pure logic — no game API, no UI.
+-- Ideal Talent Comparison Helper — Summary.lua
+-- Turns a build into plain-English effect lines, and diffs two builds'
+-- lines into gain / loss / changed. Pure logic over Model + EffectDB.
 --
--- HONESTY RULES (Jason, 2026-12-01 — these are the product):
---   1. One line per effect, with the real number at the chosen rank.
---   2. NEVER merge unlike effects. Same-stat + exact-same-scope is the
---      only legal merge, and the verified Warlock audit found none.
---   3. A talent with no verified DB row is NEVER silently zero and never
---      omitted: it renders as "not yet catalogued" (Talented's rule).
---   4. The diff compares EFFECTS, not points: "you gain X, you lose Y",
---      including choice-node swaps at equal rank (gap 3.5).
+-- Honesty rules (settled design, Jason 2026-12-01):
+--   * one line per effect, real numbers scaled by rank;
+--   * never merge unlike effects into one line;
+--   * a talent or rank with no verified data renders an explicit
+--     "not yet catalogued" line — never a silent zero, never a guess.
 
-ITCH.Summary = {}
-local Sum = ITCH.Summary
+local _, ITCH = ...
+local Model = ITCH.Model
+local DB = ITCH.EffectDB
 
--- Render one effect row at a rank. values[rank] may be:
---   * a number — substituted into the text's %d (scope fills %s);
---   * a non-empty string — the pre-rendered line for that rank, used
---     for effects with two numbers per rank or conditional scaling
---     ("up to 36% — 4% per active effect"), which are first-class text
---     and never flattened;
---   * an empty string — a text-only row: the text itself is the line;
---   * nil — this rank is NOT verified for this effect: no line. The
---     caller turns "row exists but nothing verified at this rank" into
---     the not-yet-catalogued line, never a guessed number.
-local function renderEffect(effect, rank)
-    local v = effect.values and effect.values[rank]
-    if v == nil then return nil end
-    if type(v) == "string" and v ~= "" then return v end
-    -- Format arguments follow the placeholders the text actually has:
-    -- %s (scope) precedes %d (value) in the documented row format; a
-    -- %d-only text gets the value alone. (The foundation version always
-    -- passed scope first, which fed a string to %d on %d-only texts.)
-    -- A number value with a %s placeholder and NO scope fills the %s
-    -- itself — decimal values such as cast-time seconds ("by %s sec",
-    -- values 0.4/0.8/...) cannot go through %d.
-    local hasD = effect.text:find("%%d") ~= nil
-    local hasS = effect.text:find("%%s") ~= nil
-    if type(v) == "number" then
-        if hasD then
-            if hasS and effect.scope ~= nil then
-                return effect.text:format(effect.scope, v)
-            end
-            return effect.text:format(v)
-        end
-        if hasS then return effect.text:format(v) end
-        return effect.text
+local Summary = {}
+ITCH.Summary = Summary
+
+local function RenderEffect(effect, rank)
+    if effect.perRankText then
+        return effect.perRankText[rank]
     end
-    if hasS and effect.scope ~= nil then
-        return effect.text:format(effect.scope, v)
+    if effect.values then
+        local vals = effect.values[rank]
+        if not vals then return nil end
+        local ok, text = pcall(string.format, effect.text, unpack(vals))
+        if ok then return text end
+        return nil
     end
     return effect.text
 end
+Summary.RenderEffect = RenderEffect
 
--- Lines for one build:
---   { { nodeID=, effectIndex=, entry=, rank=, talent=name, text=line,
---       catalogued=bool }, ... }
--- effectIndex is the line's index into the DB row's effects table (0
--- for the not-yet-catalogued line) — the diff keys on (nodeID,
--- effectIndex), so a pure rank change on one effect is recognised as
--- a CHANGE to that effect, never as an unrelated loss + gain.
--- Sorted by tree, then by talent name, so two panes line up visually.
-function Sum.BuildLines(build, catalog, db)
+local function SortedHeldNodes(catalog, build)
+    local held = {}
+    for nodeID, pick in pairs(build.nodes) do
+        if (pick.rank or 0) > 0 and catalog.nodes[nodeID] then
+            held[#held + 1] = nodeID
+        end
+    end
+    table.sort(held, function(a, b)
+        local na, nb = catalog.nodes[a], catalog.nodes[b]
+        if na.groupIndex ~= nb.groupIndex then return na.groupIndex < nb.groupIndex end
+        if na.posY ~= nb.posY then return na.posY < nb.posY end
+        if na.posX ~= nb.posX then return na.posX < nb.posX end
+        return a < b
+    end)
+    return held
+end
+
+-- BuildLines(catalog, build) -> array of
+--   { key=, nodeID=, name=, text=, kind="effect"|"uncatalogued"|"partial" }
+-- key is (nodeID, effectIndex) so the diff can track a single effect
+-- across two builds — a pure rank change lands in "changed" with both
+-- numbers, never vanishes.
+function Summary.BuildLines(catalog, build)
     local lines = {}
-    if not catalog then return lines end
-    for _, tree in ipairs(catalog.trees or {}) do
-        for nodeID, node in pairs(tree.nodes or {}) do
-            local r = build.ranks[nodeID]
-            if r and (r.rank or 0) > 0 then
-                -- The talent's display name comes from the build's
-                -- CHOSEN entry (choice nodes: the two entries are
-                -- different spells with different effects), falling
-                -- back to the node's own name.
-                local entry = r.entry and node.entries
-                    and node.entries[r.entry] or nil
-                local talentName = (entry and entry.name) or node.name
-                -- Lookup: nodeID key first; until a live capture
-                -- supplies nodeIDs/spellIDs for the seeded rows, rows
-                -- also live under db.byName[talent name].
-                local row = db and db[nodeID]
-                if not row and db and db.byName and talentName then
-                    row = db.byName[talentName]
-                end
-                -- Integrity join: a row carrying a spellID is only
-                -- trusted when it matches the LIVE node's spell (TF's
-                -- rule). A row without one is trusted only via the
-                -- exact name/nodeID key it was found under.
-                local liveSpellID = (entry and entry.spellID)
-                    or node.spellID
-                local trusted = row and (row.spellID == nil
-                    or row.spellID == liveSpellID)
-                local emitted = false
-                if trusted and row.effects then
-                    for effectIndex, effect in ipairs(row.effects) do
-                        local text = renderEffect(effect, r.rank)
-                        if text then
-                            emitted = true
-                            lines[#lines + 1] = {
-                                nodeID = nodeID,
-                                effectIndex = effectIndex,
-                                entry = r.entry, rank = r.rank,
-                                talent = talentName,
-                                text = text, catalogued = true,
-                            }
-                        end
-                    end
-                end
-                if not emitted then
-                    -- No row, an untrusted row, or a row with nothing
-                    -- verified at the taken rank: same honest line.
+    for _, nodeID in ipairs(SortedHeldNodes(catalog, build)) do
+        local pick = build.nodes[nodeID]
+        local node = catalog.nodes[nodeID]
+        local entry = node.entryByID[pick.entry]
+        local name = entry and entry.name or Model.NodeName(catalog, nodeID)
+        local row = DB.Lookup(catalog.kind, catalog.classFile, name)
+        -- The diff key carries the ENTRY as well as the effect index:
+        -- a rank change on the same entry is "changed"; a choice swap
+        -- is a loss of the old entry's lines plus a gain of the new.
+        local keyBase = nodeID .. ":" .. tostring(pick.entry) .. ":"
+        if not row or not DB.RankCovered(row, pick.rank) then
+            lines[#lines + 1] = {
+                key = keyBase .. "0", nodeID = nodeID, name = name,
+                text = name .. " — effect not yet catalogued.",
+                kind = "uncatalogued",
+            }
+        else
+            for ei, effect in ipairs(row.effects) do
+                local text = RenderEffect(effect, pick.rank)
+                if text then
                     lines[#lines + 1] = {
-                        nodeID = nodeID, effectIndex = 0,
-                        entry = r.entry, rank = r.rank,
-                        talent = talentName,
-                        text = (talentName or "Unknown talent")
-                            .. " — effect not yet catalogued.",
-                        catalogued = false,
+                        key = keyBase .. ei, nodeID = nodeID,
+                        name = name, text = text, kind = "effect",
                     }
                 end
             end
+            if DB.IsPartial(row, pick.rank) then
+                lines[#lines + 1] = {
+                    key = keyBase .. "partial", nodeID = nodeID, name = name,
+                    text = name .. " — one further effect is not yet catalogued at this rank.",
+                    kind = "partial",
+                }
+            end
         end
     end
-    table.sort(lines, function(a, b)
-        if a.talent == b.talent then
-            if (a.effectIndex or 0) ~= (b.effectIndex or 0) then
-                return (a.effectIndex or 0) < (b.effectIndex or 0)
-            end
-            return a.text < b.text
-        end
-        return (a.talent or "") < (b.talent or "")
-    end)
     return lines
 end
 
--- Gain/loss between build A (left) and build B (right), as EFFECT lines:
---   { gains   = { text, ... },          -- effects B has that A lacks
---     losses  = { text, ... },          -- effects A has that B lacks
---     changed = { { talent=, from=, to= }, ... } }
--- Lines are compared by (nodeID, effectIndex) — NOT by text (the
--- foundation's digit-masked text key made a pure rank change vanish:
--- both sides produced the same key). Outcomes per key:
---   * only in B                     -> gain (B's line)
---   * only in A                     -> loss (A's line)
---   * in both, different TALENT     -> loss + gain (a choice-node entry
---     swap at equal rank: the old entry's effect is lost, the new
---     entry's is gained — never "no change", gap 3.5)
---   * in both, same talent, different text -> changed, carrying BOTH
---     rendered lines so the numbers read old -> new (a rank change)
---   * in both, identical            -> nothing
--- An uncatalogued line is identical at every rank, so ranking up an
--- uncatalogued talent honestly produces no diff line — there is no
--- verified effect to state a change in.
-function Sum.DiffLines(a, b, catalog, db)
-    local function keyed(build)
-        local map = {}
-        for _, line in ipairs(Sum.BuildLines(build, catalog, db)) do
-            map[tostring(line.nodeID) .. "|" .. tostring(line.effectIndex or 0)] = line
-        end
-        return map
+-- Plain text block for display (one string per line record).
+function Summary.BuildText(catalog, build)
+    local out = {}
+    for _, line in ipairs(Summary.BuildLines(catalog, build)) do
+        out[#out + 1] = line.text
     end
-    local ka, kb = keyed(a), keyed(b)
-    local gains, losses, changed = {}, {}, {}
-    for key, lb in pairs(kb) do
-        local la = ka[key]
-        if not la then
-            gains[#gains + 1] = lb
-        elseif la.talent ~= lb.talent then
-            losses[#losses + 1] = la
-            gains[#gains + 1] = lb
-        elseif la.text ~= lb.text then
-            changed[#changed + 1] = {
-                talent = lb.talent, from = la.text, to = lb.text,
-            }
-        end
+    if #out == 0 then
+        out[1] = "No points placed — nothing to summarise."
     end
-    for key, la in pairs(ka) do
-        if not kb[key] then losses[#losses + 1] = la end
-    end
-    local function byTalentThenText(x, y)
-        local xt, yt = x.talent or "", y.talent or ""
-        if xt ~= yt then return xt < yt end
-        return (x.text or x.from or "") < (y.text or y.from or "")
-    end
-    table.sort(gains, byTalentThenText)
-    table.sort(losses, byTalentThenText)
-    table.sort(changed, byTalentThenText)
-    local out = { gains = {}, losses = {}, changed = changed }
-    for i, line in ipairs(gains) do out.gains[i] = line.text end
-    for i, line in ipairs(losses) do out.losses[i] = line.text end
     return out
 end
 
--- Search support: does a summary line or talent name match a query?
--- Matches talent names AND effect words (Jason's example: "resistances")
--- — the UI highlights both the tree node and these lines.
-function Sum.LineMatches(line, query)
-    if not query or query == "" then return false end
-    local q = query:lower()
-    return (line.talent and line.talent:lower():find(q, 1, true) ~= nil)
-        or (line.text and line.text:lower():find(q, 1, true) ~= nil)
+-- DiffLines(linesA, linesB): what B has that A doesn't (gain), what A
+-- has that B doesn't (lose), and same-effect lines whose text changed
+-- (changed, carrying both renderings).
+function Summary.DiffLines(linesA, linesB)
+    local byKeyA, byKeyB = {}, {}
+    for _, l in ipairs(linesA) do byKeyA[l.key] = l end
+    for _, l in ipairs(linesB) do byKeyB[l.key] = l end
+    local gain, lose, changed = {}, {}, {}
+    for _, l in ipairs(linesB) do
+        local a = byKeyA[l.key]
+        if not a then
+            gain[#gain + 1] = l
+        elseif a.text ~= l.text then
+            changed[#changed + 1] = { name = l.name, old = a.text, new = l.text, nodeID = l.nodeID }
+        end
+    end
+    for _, l in ipairs(linesA) do
+        if not byKeyB[l.key] then lose[#lose + 1] = l end
+    end
+    return { gain = gain, lose = lose, changed = changed }
+end
+
+-- The compare block between two panels, as display lines.
+function Summary.CompareText(catalog, buildA, buildB, labelA, labelB)
+    local diff = Summary.DiffLines(
+        Summary.BuildLines(catalog, buildA), Summary.BuildLines(catalog, buildB))
+    local out = {}
+    if #diff.gain == 0 and #diff.lose == 0 and #diff.changed == 0 then
+        out[1] = "No differences — the two builds do exactly the same things."
+        return out
+    end
+    if #diff.gain > 0 then
+        out[#out + 1] = "Gained in " .. (labelB or "the second build") .. ":"
+        for _, l in ipairs(diff.gain) do out[#out + 1] = "  + " .. l.text end
+    end
+    if #diff.lose > 0 then
+        out[#out + 1] = "Lost from " .. (labelA or "the first build") .. ":"
+        for _, l in ipairs(diff.lose) do out[#out + 1] = "  - " .. l.text end
+    end
+    if #diff.changed > 0 then
+        out[#out + 1] = "Changed:"
+        for _, c in ipairs(diff.changed) do
+            out[#out + 1] = "  ~ " .. c.old .. "  ->  " .. c.new
+        end
+    end
+    return out
 end

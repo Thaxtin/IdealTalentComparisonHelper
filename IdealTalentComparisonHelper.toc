@@ -1,20 +1,21 @@
 ## Interface: 16001
 ## Title: Ideal Talent Comparison Helper
-## Notes: Compare talent and Legacy builds by what they actually DO — a plain-English summary under each build and a gain/loss list between two builds. /itch
+## Notes: See what a talent or Legacy build actually does, in plain English — and compare two builds side by side, gain and loss, in WoW Forever.
 ## Author: Thaxtin
-## Version: 0.2.0
-## IconTexture: Interface\Icons\INV_Misc_Book_09
-## OptionalDeps: Titan
-## SavedVariables: IdealTalentComparisonHelperDB
-## SavedVariablesPerCharacter: IdealTalentComparisonHelperCharDB
+## Version: 1.0.0
+## SavedVariables: ITCHDB
+## X-Curse-Project-ID:
+## X-Wago-ID:
+
 Core.lua
-Adapter.lua
 Store.lua
+Adapter.lua
 Model.lua
+EffectDB.lua
 EffectDB_Warlock.lua
+EffectDB_Legacy.lua
 Summary.lua
-ImportExport.lua
-Apply.lua
 Guide.lua
+ImportExport.lua
 UI.lua
 Minimap.lua
