@@ -36,8 +36,8 @@ UI.SUM_Y, UI.SUM_H = SUM_Y, SUM_H
 -- Small builders. All anchoring is TOPLEFT->TOPLEFT with explicit sizes
 -- so layout is deterministic (and assertable headlessly).
 -- ---------------------------------------------------------------------------
-local function MakeFrame(parent, w, h, x, y)
-    local f = CreateFrame("Frame", nil, parent)
+local function MakeFrame(parent, w, h, x, y, template)
+    local f = CreateFrame("Frame", nil, parent, template)
     f:SetSize(w, h)
     f:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     return f
@@ -105,7 +105,7 @@ function Panel.new(parent, kind, side, x, y)
     p.tiles = {}
     p.isGuideTarget = false
 
-    local f = MakeFrame(parent, PANEL_W, PANEL_H, x, y)
+    local f = MakeFrame(parent, PANEL_W, PANEL_H, x, y, "BackdropTemplate")
     p.frame = f
     f:SetBackdrop({
         bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
@@ -755,7 +755,7 @@ local popup = nil
 
 local function GetPopup()
     if popup then return popup end
-    local f = CreateFrame("Frame", "ITCHPopup", UI.frame)
+    local f = CreateFrame("Frame", "ITCHPopup", UI.frame, "BackdropTemplate")
     f:SetSize(560, 300)
     f:SetPoint("TOPLEFT", UI.frame, "TOPLEFT", 340, -200)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -1079,7 +1079,7 @@ end
 
 function UI.Build()
     if UI.frame then return UI.frame end
-    local f = CreateFrame("Frame", "ITCHMainFrame", UIParent)
+    local f = CreateFrame("Frame", "ITCHMainFrame", UIParent, "BackdropTemplate")
     f:SetSize(WIN_W, WIN_H)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     f:SetFrameStrata("DIALOG")

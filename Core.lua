@@ -7,7 +7,7 @@
 local ADDON_NAME, ITCH = ...
 
 ITCH.NAME = "Ideal Talent Comparison Helper"
-ITCH.VERSION = "1.0.0"
+ITCH.VERSION = "1.0.1"
 ITCH.SHORT = "ITCH"
 
 -- ---------------------------------------------------------------------------
@@ -39,6 +39,12 @@ end
 -- records the current version as already seen.
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
+    {
+        version = "1.0.1",
+        lines = {
+            "Fixed a crash that stopped the window opening at all in 1.0.0: the window, its panels and its popup were missing a frame template the client requires before it will draw their backgrounds. All three now carry it, and the test bench checks for this class of mistake. Nothing else changed.",
+        },
+    },
     {
         version = "1.0.0",
         lines = {
