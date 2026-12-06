@@ -9,12 +9,10 @@
 --     requires Titan.
 --
 -- Click scheme in THIS build (the tooltip says exactly this — no
--- promising what isn't built):
---   Left   = open the ITCH window (talents)
---   Right  = Legacy — not built yet; ITCH says so and opens talents
---   Middle = open the ITCH window (talents). Options do not exist yet,
---            so middle-click does NOT claim to open them; it becomes
---            the options click when an options panel exists.
+-- promising what isn't built): ITCH has ONE window, so every click —
+-- left, right, middle — simply opens it, matching IMAGE's button
+-- (Jason's call, 2026-12-05). Differentiated clicks (right = Legacy)
+-- return when the Legacy tab actually exists.
 --
 -- House rule (2026-12-05): the button can be hidden — the "Show the
 -- minimap button" tick box sits at the bottom of the ITCH window
@@ -23,18 +21,14 @@
 ITCH.Minimap = {}
 local MM = ITCH.Minimap
 
-local function onClick(_, button)
-    if button == "RightButton" then
-        ITCH.UI.Show("legacy")
-    else
-        -- LeftButton and MiddleButton both open the window for now.
-        ITCH.UI.Show("talents")
-    end
+local function onClick(_, _)
+    -- One window: every click opens it, whichever button was used.
+    ITCH.UI.Show("talents")
 end
 
 local function onTooltip(tt)
     tt:AddLine("Ideal Talent Comparison Helper")
-    tt:AddLine("Left-click: talents    Right-click: Legacy (not built yet)    Middle-click: talents", 0.7, 0.7, 0.7)
+    tt:AddLine("Click: open the addon window.", 0.7, 0.7, 0.7)
     tt:AddLine("Drag to move the button around the minimap.", 0.7, 0.7, 0.7)
 end
 
