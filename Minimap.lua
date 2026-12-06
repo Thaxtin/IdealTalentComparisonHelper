@@ -8,11 +8,14 @@
 --     absent, the feed must fail completely silently — ITCH never
 --     requires Titan.
 --
--- Click scheme in THIS build (the tooltip says exactly this — no
--- promising what isn't built): ITCH has ONE window, so every click —
--- left, right, middle — simply opens it, matching IMAGE's button
--- (Jason's call, 2026-12-05). Differentiated clicks (right = Legacy)
--- return when the Legacy tab actually exists.
+-- Click behaviour (0.1.3, Jason's correction): the button is just a
+-- button — ONE click behaviour, a click toggles the one window, with
+-- no per-button logic designed in at all while ITCH has a single
+-- window. Modelled on the publish-ready family standard, IRS's and
+-- IDLE's minimap buttons: RegisterForClicks("LeftButtonUp") and a
+-- bare OnClick that never looks at which button was pressed. (0.1.2
+-- registered left/right/middle to do the same thing — "silly", per
+-- Jason; IMAGE is a green project and not the model. Superseded.)
 --
 -- House rule (2026-12-05): the button can be hidden — the "Show the
 -- minimap button" tick box sits at the bottom of the ITCH window
@@ -21,9 +24,11 @@
 ITCH.Minimap = {}
 local MM = ITCH.Minimap
 
-local function onClick(_, _)
-    -- One window: every click opens it, whichever button was used.
-    ITCH.UI.Show("talents")
+local function onClick()
+    -- The one click behaviour: toggle the one window. This is the
+    -- IRS/IDLE OnClick shape — the handler takes no button argument
+    -- and branches on nothing.
+    ITCH.UI.Toggle()
 end
 
 local function onTooltip(tt)
@@ -95,7 +100,7 @@ function MM.Build()
     b:SetSize(32, 32)
     b:SetFrameStrata("MEDIUM")
     b:SetFrameLevel(8)
-    b:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
+    b:RegisterForClicks("LeftButtonUp")
     b:RegisterForDrag("LeftButton")
 
     -- Standard round minimap-button dressing: dark background disc,
@@ -117,9 +122,11 @@ function MM.Build()
     border:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
     b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
 
-    b:SetScript("OnClick", function(self, button)
+    b:SetScript("OnClick", function()
+        -- A drag that actually moved the button is not a click
+        -- (the same dragMoved guard IRS's OnClick carries).
         if MM.dragged then MM.dragged = false return end
-        onClick(self, button)
+        onClick()
     end)
     b:SetScript("OnDragStart", function(self)
         MM.dragged = false
