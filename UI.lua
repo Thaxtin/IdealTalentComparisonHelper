@@ -53,10 +53,16 @@ function UI.Build()
     f:SetScript("OnMouseDown", function(self) self:Raise() end)
     f:Hide()
     UI.frame = f
-    -- Full name leads in the window title (house rule). Guarded: the
-    -- template's title field is standard but not probe-verified here.
+    -- Full name + version lead in the window title (house rules; the
+    -- IDLE/IRS panel-title pattern, so the player can always see which
+    -- build they're running). Guarded: the template's title field is
+    -- standard but not probe-verified here.
     if f.TitleText and f.TitleText.SetText then
-        f.TitleText:SetText("Ideal Talent Comparison Helper")
+        if ITCH.VERSION then
+            f.TitleText:SetText("Ideal Talent Comparison Helper " .. ITCH.VERSION)
+        else
+            f.TitleText:SetText("Ideal Talent Comparison Helper")
+        end
     end
 
     local pane = UI.panes.talents.left
