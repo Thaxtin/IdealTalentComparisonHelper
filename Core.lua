@@ -1,7 +1,7 @@
 -- Ideal Talent Comparison Helper (ITCH) — Core.lua
 -- Namespace, small utilities, event bootstrap, slash commands.
 --
--- FOUNDATION BUILD (v0.1.4): bones only. Ideal visual polish (fonts,
+-- BUILD 0.2.0: bones only. Ideal visual polish (fonts,
 -- buttons, spacing) is a deliberate FINAL pass — do not add it here.
 --
 -- Architecture rules for every future builder:
@@ -16,7 +16,7 @@ local ADDON_NAME = ...
 
 ITCH = ITCH or {}
 ITCH.NAME = ADDON_NAME
-ITCH.VERSION = "0.1.4"
+ITCH.VERSION = "0.2.0"
 
 -- ---------------------------------------------------------------------------
 -- Utilities

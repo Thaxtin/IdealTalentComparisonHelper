@@ -2,7 +2,7 @@
 ## Title: Ideal Talent Comparison Helper
 ## Notes: Compare talent and Legacy builds by what they actually DO — a plain-English summary under each build and a gain/loss list between two builds. /itch
 ## Author: Thaxtin
-## Version: 0.1.4
+## Version: 0.2.0
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## OptionalDeps: Titan
 ## SavedVariables: IdealTalentComparisonHelperDB
