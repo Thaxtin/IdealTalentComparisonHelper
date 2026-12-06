@@ -111,10 +111,12 @@ function MM.Build()
     bg:SetSize(24, 24)
     bg:SetPoint("CENTER", b, "CENTER", 0, 0)
     local icon = b:CreateTexture(nil, "ARTWORK")
-    icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+    -- The game's own talents icon: the SpecTalents micro button's atlas,
+    -- as used by MYTalent's shipping minimap button (peer code read,
+    -- 2026-12-05). Jason's call, 2026-12-05: use the talents button.
+    icon:SetAtlas("UI-HUD-MicroMenu-SpecTalents-Up")
     icon:SetSize(18, 18)
     icon:SetPoint("CENTER", b, "CENTER", 0, 0)
-    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     local border = b:CreateTexture(nil, "OVERLAY")
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     border:SetSize(52, 52)
