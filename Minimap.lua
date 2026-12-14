@@ -3,7 +3,9 @@
 -- registered click (LeftButtonUp), an OnClick that branches on nothing
 -- except the drag guard, the game's own talents icon (never the Ideal
 -- seal — house rule), rim dragging with the position saved, and a
--- tooltip of full name + one plain action line + one drag line.
+-- tooltip opening with the short name + version (the 2026-12-14
+-- mirror rule: both button tooltips do) + one plain action line +
+-- one drag line.
 -- Hideable from the window's tick box; /itch is the way back in.
 
 local _, ITCH = ...
@@ -76,7 +78,7 @@ function Minimap.Create()
     end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:AddLine(ITCH.NAME .. " " .. ITCH.VERSION)
+        GameTooltip:AddLine(ITCH.SHORT .. " " .. ITCH.VERSION)
         GameTooltip:AddLine("Click: open the addon window.", 1, 1, 1)
         GameTooltip:AddLine("Drag: move this button around the minimap.", 0.7, 0.7, 0.7)
         GameTooltip:Show()

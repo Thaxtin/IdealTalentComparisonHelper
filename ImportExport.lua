@@ -4,8 +4,10 @@
 -- Formats (talents): Wowhead Forever link, Icy Veins link, Mobalytics
 -- link, the game's own build string, and ITCH's own string. Formats are
 -- modelled on zTalentPlanner's shipping parsers (read on file): Wowhead
--- carries per-tree digit strings over talents sorted by row then column;
--- Icy Veins carries a placement sequence over a flat position alphabet.
+-- carries per-tree digit strings over talents sorted by row then column,
+-- wrapped in its hash-version marker (vkndmh<digits>_t<n> — see the
+-- Wowhead branch of IE.Parse); Icy Veins carries a placement sequence
+-- over a flat position alphabet.
 -- Formats (Legacy): ITCH's own string only — the research on file
 -- verifies that Wowhead Forever and Method HAVE Legacy calculators but
 -- does not disclose their string formats, so no site adapter is drawn
@@ -113,8 +115,9 @@ end
 -- to prove the decoder; in the addon itself, game-format EXPORT of the
 -- live build uses the client's own generator — see UI).
 function IE.EncodeGameString(catalog, build, specID, version)
+    local ver = version or 2
     local w = NewBitWriter()
-    w.Write(version or 2, 8)
+    w.Write(ver, 8)
     w.Write(specID or catalog.specID or 0, 16)
     w.Write(0, 128) -- tree hash: ITCH cannot compute the client's hash;
                     -- its own decoder does not verify it (see Decode).
@@ -126,7 +129,11 @@ function IE.EncodeGameString(catalog, build, specID, version)
             w.Write(0, 1)
         else
             w.Write(1, 1) -- selected
-            w.Write(1, 1) -- purchased (ITCH builds are always purchased)
+            if ver >= 2 then
+                w.Write(1, 1) -- purchased (ITCH builds are always
+                               -- purchased; the version-1 layout has
+                               -- no purchased bit at all)
+            end
             local entry = node.entryByID[pick.entry]
             local maxRank = entry and entry.maxRanks or node.maxRanks or rank
             if rank < maxRank then
@@ -157,7 +164,10 @@ function IE.DecodeGameString(catalog, str)
     local r = NewBitReader(str)
     if not r then return nil, "that build string has characters a build string never uses" end
     local version = r.Read(8)
-    if version ~= 1 and version ~= 2 then
+    -- Versions 1-3 are the layouts the proven construction (Talents
+    -- Forever's decoder) accepts; anything newer is refused loudly
+    -- rather than decoded into a desync.
+    if version ~= 1 and version ~= 2 and version ~= 3 then
         return nil, "that build string's version (" .. tostring(version) .. ") isn't one ITCH understands"
     end
     r.Read(16)  -- spec ID (not needed: the tree walk is the player's own)
@@ -172,8 +182,18 @@ function IE.DecodeGameString(catalog, str)
             return nil, "that build string ends in the middle of the tree — it's cut off or corrupt"
         end
         if selected == 1 then
-            local purchased = r.Read(1)
-            if purchased == nil then return nil, "that build string is cut off or corrupt" end
+            -- The version-1 layout has no purchased bit: every
+            -- selected node is purchased there (Talents Forever's
+            -- decoder defaults it and goes straight to the partial
+            -- bit). Reading a bit that doesn't exist desyncs the
+            -- whole stream, so the bit is only read from version 2.
+            local purchased
+            if version >= 2 then
+                purchased = r.Read(1)
+                if purchased == nil then return nil, "that build string is cut off or corrupt" end
+            else
+                purchased = 1
+            end
             local entry = node.entries[1]
             local rank
             if purchased == 0 then
@@ -214,6 +234,11 @@ end
 -- Digit-string formats (Wowhead Forever + Mobalytics share the shape:
 -- one digit per talent, per tree, in row/column order).
 -- ---------------------------------------------------------------------------
+
+-- Wowhead Forever's hash-version marker: genuine current links are
+-- vkndmh<digits>_t<n> (zTalentPlanner builds exactly this on export
+-- and refuses Forever links without the marker on import).
+local WOWHEAD_FOREVER_HASH = "vkndmh"
 local function BuildFromDigits(catalog, segments)
     if #segments ~= #catalog.groups then
         return nil, string.format(
@@ -481,22 +506,60 @@ function IE.Parse(text, catalog)
         if not build then return nil, err end
         return build, build.orderDerived and "the string carried no point order, so the order was derived" or nil
     elseif format == "wowhead" then
-        local slug, segStr = text:match("wowhead%.com/[^/]+/talent%-calc/([%a]+)/([^/#?]+)")
-        if not slug or not segStr then return nil, "that Wowhead link doesn't carry a build ITCH can read" end
+        local slug, talentStr = text:match("wowhead%.com/[^/]+/talent%-calc/([%a]+)/([^/#?]+)")
+        if not slug or not talentStr then return nil, "that Wowhead link doesn't carry a build ITCH can read" end
         if slug:lower() ~= (catalog.classFile or ""):lower() then
             return nil, "that link is for a " .. slug .. ", not your " .. (catalog.className or "class")
         end
+        -- zTalentPlanner's mechanism (peer-plumbing study, 2026-12-14):
+        -- a genuine Wowhead Forever link is vkndmh<digits>_t<n> — a
+        -- hash-version marker in front and a suffix behind. The _…
+        -- suffix is not part of the digits and is stripped; the
+        -- marker states which link generation this is, and Forever
+        -- import requires the current one: a link without it (bare
+        -- digits) or with an older marker is an outdated link and is
+        -- refused, not guessed at. A link may also carry a further
+        -- /-separated node-order segment (zTalentPlanner reads it;
+        -- ITCH derives the order instead, disclosed by
+        -- FinishRankImport); the capture above already stops before
+        -- it, and the old "drop a 4th dash-segment" step is gone —
+        -- the order segment was never a dash segment.
+        talentStr = talentStr:gsub("_.*$", "")
+        local hashVersion = talentStr:match("^v%l+") or talentStr:match("^v%d")
+        if hashVersion then talentStr = talentStr:sub(#hashVersion + 1) end
+        if hashVersion ~= WOWHEAD_FOREVER_HASH then
+            return nil, "that Wowhead link is out of date — it doesn't carry the current Wowhead Forever marker; copy the link fresh from the Wowhead calculator and try again"
+        end
+        if talentStr == "" then return nil, "that Wowhead link doesn't carry a build ITCH can read" end
         local segments = {}
-        for seg in (segStr .. "-"):gmatch("([^-]*)-") do segments[#segments + 1] = seg end
-        -- A 4th segment is Wowhead's point-order segment; ITCH derives
-        -- the order instead (disclosed by FinishRankImport).
-        if #segments == #catalog.groups + 1 then segments[#segments] = nil end
+        for seg in (talentStr .. "-"):gmatch("([^-]*)-") do segments[#segments + 1] = seg end
         local build, err = BuildFromDigits(catalog, segments)
         if not build then return nil, err end
         return FinishRankImport(catalog, build, "Wowhead Forever")
     elseif format == "mobalytics" then
-        local t = text:match("[?&]t=([%d%-]+)")
+        -- Class check, the same as the other adapters: when the URL
+        -- carries a class slug (the path segment after the
+        -- calculator, or a class= parameter) it must be the player's
+        -- class. The one Mobalytics example on file carries no slug;
+        -- when none is present there is nothing to check against and
+        -- the tree validation below is the gate, as before.
+        local slug = text:match("mobalytics%.gg/[^/]+/talent%-calculator/([%a]+)")
+            or text:match("[?&]class=([%a]+)")
+        if slug and slug:lower() ~= (catalog.classFile or ""):lower() then
+            return nil, "that link is for a " .. slug .. ", not your " .. (catalog.className or "class")
+        end
+        -- Strict shape (peer-plumbing study, 2026-12-14): the whole
+        -- t= value must be digit sections joined by single dashes.
+        -- The old [%d%-]+ capture silently stopped at the first
+        -- other character and imported the prefix as a partial
+        -- build; a value that doesn't match the shape end-to-end is
+        -- refused with an explanation instead.
+        local t = text:match("[?&]t=([^&#%s]+)")
         if not t then return nil, "that Mobalytics link doesn't carry a build in its t= section" end
+        if t:find("[^%d%-]") or t:sub(1, 1) == "-" or t:sub(-1) == "-"
+            or t:find("--", 1, true) then
+            return nil, "that Mobalytics link's build section isn't digits and dashes end to end — it may be copied incompletely or the format has changed"
+        end
         local segments = {}
         for seg in (t .. "-"):gmatch("([^-]*)-") do segments[#segments + 1] = seg end
         local build, err = BuildFromDigits(catalog, segments)
@@ -529,8 +592,17 @@ function IE.Encode(format, catalog, build)
     elseif format == "wowhead" then
         if catalog.kind == "legacy" then return nil, "no verified Wowhead Legacy format" end
         local segments = DigitsForBuild(catalog, build)
-        return string.format("https://www.wowhead.com/forever/talent-calc/%s/%s",
-            (catalog.classFile or "warlock"):lower(), table.concat(segments, "-"))
+        -- The genuine Wowhead Forever shape (zTalentPlanner's
+        -- exporter): the hash-version marker in front of the digit
+        -- sections and the _t<n> suffix behind them. The suffix
+        -- counts the levels the Legacy "Talented" perk brings the
+        -- first talent point forward of level 10; ITCH's talent
+        -- catalog doesn't carry that figure, so it writes the
+        -- standard _t0 — every importer strips the suffix unread, so
+        -- it can never corrupt a round-trip.
+        return string.format("https://www.wowhead.com/forever/talent-calc/%s/%s%s_t0",
+            (catalog.classFile or "warlock"):lower(), WOWHEAD_FOREVER_HASH,
+            table.concat(segments, "-"))
     elseif format == "mobalytics" then
         if catalog.kind == "legacy" then return nil, "no verified Mobalytics Legacy format" end
         local segments = DigitsForBuild(catalog, build)

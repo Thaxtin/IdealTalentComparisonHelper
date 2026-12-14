@@ -7,8 +7,33 @@
 local ADDON_NAME, ITCH = ...
 
 ITCH.NAME = "Ideal Talent Comparison Helper"
-ITCH.VERSION = "1.0.1"
 ITCH.SHORT = "ITCH"
+
+-- The version is read from the .toc (single source of truth — the
+-- number shown can never drift from the build), the guarded way IRS
+-- reads it. If the metadata read ever fails, the version is honestly
+-- "unknown", never a stale typed-in number.
+local function IsSecretValue(v)
+    if type(issecretvalue) == "function" then
+        local ok, s = pcall(issecretvalue, v)
+        return ok and s == true
+    end
+    return false
+end
+
+local function ReadTocVersion()
+    local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata)
+        or _G.GetAddOnMetadata
+    if type(getMeta) == "function" then
+        local ok, v = pcall(getMeta, ADDON_NAME, "Version")
+        if ok and type(v) == "string" and v ~= "" and not IsSecretValue(v) then
+            return v
+        end
+    end
+    return nil
+end
+
+ITCH.VERSION = ReadTocVersion() or "unknown"
 
 -- ---------------------------------------------------------------------------
 -- Chat output. House convention for test builds: when a chat frame named
@@ -39,6 +64,13 @@ end
 -- records the current version as already seen.
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
+    {
+        version = "1.0.2",
+        lines = {
+            "Wowhead Forever links work again: links copied from the current Wowhead calculator were being refused, and links ITCH exported were missing the marker those links carry — both now use the real link shape. Mobalytics links are checked strictly end to end, so a half-copied link is refused with an explanation instead of importing half a build, and the game's own build strings from older versions read correctly.",
+            "Titan Panel: the bar button now shows the short name ITCH (Titan's plugin list still shows the full name), and both button tooltips — Titan and minimap — open with ITCH and the version. The AddOns list now shows the coloured Ideal seal. Nothing about your saved builds changes.",
+        },
+    },
     {
         version = "1.0.1",
         lines = {
@@ -93,24 +125,53 @@ end
 -- ---------------------------------------------------------------------------
 -- Titan / LibDataBroker launcher feed. Registered only when a broker
 -- library is already present (Titan Panel provides one); absent = silent.
--- The feed is a launcher: full addon name, single click opens the window.
+-- The feed is a launcher: the object keeps the full addon name, the bar
+-- shows the short name (the standing Titan-button exception), and a
+-- single click opens the window.
 -- ---------------------------------------------------------------------------
 local function RegisterBrokerFeed()
-    if type(LibStub) ~= "function" then return end
+    -- LibStub is a callable TABLE on the client, not a function
+    -- (IGOLD's note) — accepting only functions would skip the feed
+    -- entirely.
+    if type(LibStub) ~= "function" and type(LibStub) ~= "table" then return end
     local ok, LDB = pcall(LibStub, "LibDataBroker-1.1", true)
     if not ok or not LDB or not LDB.NewDataObject then return end
     if LDB:GetDataObjectByName(ITCH.NAME) then return end
     LDB:NewDataObject(ITCH.NAME, {
         type = "launcher",
-        text = ITCH.NAME,
-        label = ITCH.NAME,
+        -- TitanLDB looks the plugin's .toc metadata (Version, Notes)
+        -- up under tocname or the object name; the object name is the
+        -- full display name, not the folder name, so without tocname
+        -- every lookup misses (IGOLD's proven fix).
+        tocname = ADDON_NAME,
+        text = ITCH.SHORT,
+        label = ITCH.SHORT,
         icon = "Interface\\Icons\\INV_Misc_Book_09",
         OnClick = function() ITCH.UI.Toggle("talents") end,
         OnTooltipShow = function(tooltip)
-            tooltip:AddLine(ITCH.NAME .. " " .. ITCH.VERSION)
+            -- Mirror rule (2026-12-14): both button tooltips open
+            -- with the short name + the .toc version.
+            tooltip:AddLine(ITCH.SHORT .. " " .. ITCH.VERSION)
             tooltip:AddLine("Click: open the addon window.", 1, 1, 1)
         end,
     })
+end
+
+-- Titan couples the bar label and the plugin-list name (AGENTS.md,
+-- 2026-12-14): TitanLDB copies the LDB label into the plugin
+-- registry's menuText (TitanLDB.lua:481) and the bar reads the same
+-- label, so the short bar label would leak into Titan's plugin list.
+-- Titan reads menuText live when it builds the list (Titan.lua:1977),
+-- and the registry table on the Titan button frame IS Titan's plugin
+-- record — so a guarded post-registration write of the full name
+-- there, from PLAYER_ENTERING_WORLD (after Titan has registered the
+-- plugin), separates the list from the bar without touching the bar.
+-- Guarded: no Titan button, no write, no error.
+local function FixTitanPluginListName()
+    local button = _G["TitanPanel" .. ITCH.NAME .. "Button"]
+    if not button or type(button.registry) ~= "table" then return end
+    button.registry.menuText = ITCH.NAME
+    button.registry.menuText_NC = ITCH.NAME
 end
 
 -- ---------------------------------------------------------------------------
@@ -119,6 +180,7 @@ end
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         ITCH.Store.Init()
@@ -126,7 +188,13 @@ events:SetScript("OnEvent", function(_, event, arg1)
         CheckWhatsNew()
         RegisterBrokerFeed()
         if ITCH.Minimap then ITCH.Minimap.ApplyVisibility() end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        FixTitanPluginListName()
     end
 end)
 
-ITCH.Core = { CheckWhatsNew = CheckWhatsNew }
+ITCH.Core = {
+    CheckWhatsNew = CheckWhatsNew,
+    RegisterBrokerFeed = RegisterBrokerFeed,
+    FixTitanPluginListName = FixTitanPluginListName,
+}
