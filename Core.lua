@@ -66,6 +66,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.5",
+        lines = {
+            "Talent rules corrected to match the game: a talent whose parent talent must be learned first now waits until that parent is at full rank. ITCH used to accept a single point in the parent, which could show a build the game wouldn't actually allow. If a saved or imported build breaks the rule, ITCH refuses it and says why, as always.",
+        },
+    },
+    {
         version = "1.0.4",
         lines = {
             "Under the hood: the Titan Panel code now lives in its own file, separate from the rest of ITCH, so a problem is easier to pin to the right place. The bar button, its tooltip and its clicks work exactly as before. Nothing about how ITCH looks or works changes.",

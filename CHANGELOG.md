@@ -1,0 +1,35 @@
+# Ideal Talent Comparison Helper — Changelog
+
+## 1.0.5
+
+Talent rules corrected to match the game: a talent whose parent talent must be learned first now waits until that parent is at full rank. ITCH used to accept a single point in the parent, which could show a build the game wouldn't actually allow. If a saved or imported build breaks the rule, ITCH refuses it and says why, as always.
+
+## 1.0.4
+
+Under the hood: the Titan Panel code now lives in its own file, separate from the rest of ITCH, so a problem is easier to pin to the right place. The bar button, its tooltip and its clicks work exactly as before. Nothing about how ITCH looks or works changes.
+
+## 1.0.3
+
+Under the hood: ITCH now keeps a small diagnostic log in test builds so problems are easier to track down. It notes only things that go wrong — a value the game won't let ITCH read, a link ITCH has to refuse — never your builds or anything you type, and it stays in ITCH's own saved data. Nothing about how ITCH looks or works changes.
+
+## 1.0.2
+
+Wowhead Forever links work again: links copied from the current Wowhead calculator were being refused, and links ITCH exported were missing the marker those links carry — both now use the real link shape. Mobalytics links are checked strictly end to end, so a half-copied link is refused with an explanation instead of importing half a build, and the game's own build strings from older versions read correctly.
+
+Titan Panel: the bar button now shows the short name ITCH (Titan's plugin list still shows the full name), and both button tooltips — Titan and minimap — open with ITCH and the version. The AddOns list now shows the coloured Ideal seal. Nothing about your saved builds changes.
+
+## 1.0.1
+
+Fixed a crash that stopped the window opening at all in 1.0.0: the window, its panels and its popup were missing a frame template the client requires before it will draw their backgrounds. All three now carry it, and the test bench checks for this class of mistake. Nothing else changed.
+
+## 1.0.0
+
+Complete rewrite. The Talents tab now shows your real tree in two panels: your live build beside a free-planning sandbox (no point limit — plan any build, the tree's own rules still apply), with a plain-English summary under each panel and a gain / loss / changed comparison between them.
+
+Lock a build as a guide and ITCH shows your progress toward it and names the next point; a level slider shows which guide talents a character of a given level would have reached.
+
+Import and export on both tabs: Wowhead Forever, Icy Veins and Mobalytics links, the game's own build string, and ITCH's own string. Builds can be saved per class.
+
+New Legacy tab: your three Legacy trees in the same two-panel shape, with a free-planning sandbox, summaries, and comparison. Effect lines for Legacy perks are being catalogued — anything not yet verified says so instead of guessing.
+
+Minimap button (the game's talents icon) opens the window; it can be hidden from the tick box at the bottom of the window, and /itch always brings the window back.

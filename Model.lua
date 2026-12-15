@@ -128,6 +128,17 @@ local function NodeName(catalog, nodeID)
 end
 Model.NodeName = NodeName
 
+-- The rank a parent node must reach for a "required" edge: the max
+-- rank of the entry the build picked for it (or of its first entry,
+-- when the build hasn't picked it yet).
+local function ParentMaxRank(catalog, build, nodeID)
+    local node = catalog.nodes[nodeID]
+    if not node then return 0 end
+    local pick = build.nodes[nodeID]
+    local entry = (pick and node.entryByID[pick.entry]) or node.entries[1]
+    return (entry and entry.maxRanks) or node.maxRanks or 0
+end
+
 function Model.Validate(catalog, build)
     for nodeID, pick in pairs(build.nodes) do
         local node = catalog.nodes[nodeID]
@@ -162,9 +173,18 @@ function Model.Validate(catalog, build)
                 elseif p.type == 2 then sufficient[#sufficient + 1] = p.from end
             end
             for _, fromID in ipairs(required) do
-                if Model.GetRank(build, fromID) < 1 then
-                    return false, string.format("%s requires %s first",
-                        NodeName(catalog, nodeID), NodeName(catalog, fromID))
+                -- A required parent must be FULLY ranked before the
+                -- child can take points (Thaxtin's ruling, 2026-12-15:
+                -- anything less shows the player a build the game
+                -- won't allow). Every legality path — edits, loads,
+                -- imports, the guide — flows through this one check.
+                local rank = Model.GetRank(build, fromID)
+                local maxRank = ParentMaxRank(catalog, build, fromID)
+                if rank < maxRank then
+                    return false, string.format(
+                        "%s requires %s to be fully ranked first (rank %d of %d)",
+                        NodeName(catalog, nodeID), NodeName(catalog, fromID),
+                        rank, maxRank)
                 end
             end
             if #sufficient > 0 and #required == 0 then
