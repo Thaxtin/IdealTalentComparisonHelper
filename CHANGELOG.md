@@ -1,5 +1,9 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.6
+
+Under the hood: ITCH's saved data — your settings, saved builds, guide and minimap button position — now lives under the addon's full name instead of the short one, so every Ideal addon's saved data is easy to tell apart. Everything you already have carries across automatically the first time this version loads. Nothing about how ITCH looks or works changes.
+
 ## 1.0.5
 
 Talent rules corrected to match the game: a talent whose parent talent must be learned first now waits until that parent is at full rank. ITCH used to accept a single point in the parent, which could show a build the game wouldn't actually allow. If a saved or imported build breaks the rule, ITCH refuses it and says why, as always.

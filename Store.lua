@@ -1,6 +1,12 @@
 -- Ideal Talent Comparison Helper — Store.lua
--- The only file that touches the ITCHDB SavedVariable. Everything else
--- asks Store for settings, saved builds, and guide state.
+-- The only file that touches the IdealTalentComparisonHelperDB
+-- SavedVariable. Everything else asks Store for settings, saved
+-- builds, and guide state.
+--
+-- 1.0.6: the SavedVariables global was renamed from the short ITCHDB
+-- to the full-name family shape. Store.Init runs a one-time copy-over
+-- migration (see Migrate below) before anything reads the store, so
+-- existing data carries across on the first load of the new build.
 
 local _, ITCH = ...
 
@@ -35,11 +41,54 @@ local function FillMerge(dst, src)
     end
 end
 
+-- One-time copy-over migration (1.0.6). The pre-1.0.6 builds stored
+-- everything in the global ITCHDB; 1.0.6 declares only the new name
+-- in the .toc, so the client loads the old data under the old name
+-- one last time and this copy moves it across before any read.
+-- Rules of the copy:
+--   * It runs only when the new global holds no data (nil, or a
+--     table with nothing in it) AND the old global holds data. If
+--     the new global already has data it wins outright — so the
+--     migration can never run twice or overwrite anything the new
+--     build has written since.
+--   * The data is deep-copied, not aliased: the old table is left
+--     exactly as it was loaded. It is NOT nilled out — the .toc no
+--     longer declares the old name, so the client simply stops
+--     writing it; the file on disk keeps its last pre-1.0.6 copy,
+--     untouched, and the new global is what gets saved from now on.
+--   * Everything carries: settings, saved builds, guide state,
+--     What's New seen-state, everInstalled, and the diagnostic log
+--     all live in this one table, so one copy moves them all.
+local function DeepCopy(src, seen)
+    if type(src) ~= "table" then return src end
+    seen = seen or {}
+    if seen[src] then return seen[src] end
+    local dst = {}
+    seen[src] = dst
+    for k, v in pairs(src) do
+        dst[DeepCopy(k, seen)] = DeepCopy(v, seen)
+    end
+    return dst
+end
+
+local function HasData(v)
+    return type(v) == "table" and next(v) ~= nil
+end
+
+local function Migrate()
+    if HasData(IdealTalentComparisonHelperDB) then return end
+    if not HasData(ITCHDB) then return end
+    IdealTalentComparisonHelperDB = DeepCopy(ITCHDB)
+end
+
 function Store.Init()
-    if type(ITCHDB) ~= "table" then ITCHDB = {} end
-    FillMerge(ITCHDB, DEFAULTS)
-    Store.db = ITCHDB
-    return ITCHDB
+    Migrate()
+    if type(IdealTalentComparisonHelperDB) ~= "table" then
+        IdealTalentComparisonHelperDB = {}
+    end
+    FillMerge(IdealTalentComparisonHelperDB, DEFAULTS)
+    Store.db = IdealTalentComparisonHelperDB
+    return IdealTalentComparisonHelperDB
 end
 
 function Store.GetSetting(key)

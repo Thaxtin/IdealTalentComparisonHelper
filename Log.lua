@@ -9,7 +9,8 @@
 -- import ITCH had to refuse. Ordinary successful reads note NOTHING;
 -- this is not a running commentary.
 --
--- The notes live in the addon's own SavedVariables (ITCHDB.log), so
+-- The notes live in the addon's own SavedVariables (the store's log
+-- field), so
 -- they ride the automatic logout upload like every other Ideal test
 -- build's file. The store is CAPPED at Log.CAP entries — when it
 -- fills, the oldest notes fall off; the cap is part of the rule (up
@@ -27,7 +28,7 @@
 -- delete this file and its .toc line. Every call site reaches the log
 -- through a nil-guarded local (see Adapter.lua's Note), so with this
 -- file gone each call silently does nothing and the rest of the addon
--- is untouched. (ITCHDB.log may linger in an old save file; it is
+-- is untouched. (A log array may linger in an old save file; it is
 -- inert data, read by nothing.)
 
 local _, ITCH = ...
@@ -37,7 +38,7 @@ ITCH.Log = Log
 
 -- The cap: bounded store, oldest fall off. 200 entries is room for a
 -- full session's distinct anomalies (after collapsing) while keeping
--- ITCHDB small.
+-- the saved data small.
 Log.CAP = 200
 
 local function Stamp()
