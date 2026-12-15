@@ -1,6 +1,7 @@
 -- Ideal Talent Comparison Helper — Core.lua
--- Namespace, version, chat output, slash command, first-login What's New
--- line, and the Titan/LibDataBroker launcher feed registration.
+-- Namespace, version, chat output, slash command, and the first-login
+-- What's New line. The Titan/LibDataBroker launcher feed lives in its
+-- own file, Titan.lua (family rule, 2026-12-15).
 -- No game-state logic lives here; Adapter.lua is the only file that reads
 -- the client's trait data, and Store.lua owns every SavedVariable.
 
@@ -64,6 +65,12 @@ end
 -- records the current version as already seen.
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
+    {
+        version = "1.0.4",
+        lines = {
+            "Under the hood: the Titan Panel code now lives in its own file, separate from the rest of ITCH, so a problem is easier to pin to the right place. The bar button, its tooltip and its clicks work exactly as before. Nothing about how ITCH looks or works changes.",
+        },
+    },
     {
         version = "1.0.3",
         lines = {
@@ -129,78 +136,21 @@ SlashCmdList["ITCH"] = function(msg)
 end
 
 -- ---------------------------------------------------------------------------
--- Titan / LibDataBroker launcher feed. Registered only when a broker
--- library is already present (Titan Panel provides one); absent = silent.
--- The feed is a launcher: the object keeps the full addon name, the bar
--- shows the short name (the standing Titan-button exception), and a
--- single click opens the window.
--- ---------------------------------------------------------------------------
-local function RegisterBrokerFeed()
-    -- LibStub is a callable TABLE on the client, not a function
-    -- (IGOLD's note) — accepting only functions would skip the feed
-    -- entirely.
-    if type(LibStub) ~= "function" and type(LibStub) ~= "table" then return end
-    local ok, LDB = pcall(LibStub, "LibDataBroker-1.1", true)
-    if not ok or not LDB or not LDB.NewDataObject then return end
-    if LDB:GetDataObjectByName(ITCH.NAME) then return end
-    LDB:NewDataObject(ITCH.NAME, {
-        type = "launcher",
-        -- TitanLDB looks the plugin's .toc metadata (Version, Notes)
-        -- up under tocname or the object name; the object name is the
-        -- full display name, not the folder name, so without tocname
-        -- every lookup misses (IGOLD's proven fix).
-        tocname = ADDON_NAME,
-        text = ITCH.SHORT,
-        label = ITCH.SHORT,
-        icon = "Interface\\Icons\\INV_Misc_Book_09",
-        OnClick = function() ITCH.UI.Toggle("talents") end,
-        OnTooltipShow = function(tooltip)
-            -- Mirror rule (2026-12-14): both button tooltips open
-            -- with the short name + the .toc version.
-            tooltip:AddLine(ITCH.SHORT .. " " .. ITCH.VERSION)
-            tooltip:AddLine("Click: open the addon window.", 1, 1, 1)
-        end,
-    })
-end
-
--- Titan couples the bar label and the plugin-list name (AGENTS.md,
--- 2026-12-14): TitanLDB copies the LDB label into the plugin
--- registry's menuText (TitanLDB.lua:481) and the bar reads the same
--- label, so the short bar label would leak into Titan's plugin list.
--- Titan reads menuText live when it builds the list (Titan.lua:1977),
--- and the registry table on the Titan button frame IS Titan's plugin
--- record — so a guarded post-registration write of the full name
--- there, from PLAYER_ENTERING_WORLD (after Titan has registered the
--- plugin), separates the list from the bar without touching the bar.
--- Guarded: no Titan button, no write, no error.
-local function FixTitanPluginListName()
-    local button = _G["TitanPanel" .. ITCH.NAME .. "Button"]
-    if not button or type(button.registry) ~= "table" then return end
-    button.registry.menuText = ITCH.NAME
-    button.registry.menuText_NC = ITCH.NAME
-end
-
--- ---------------------------------------------------------------------------
--- Events
+-- Events. (The Titan feed's own events live in Titan.lua, which
+-- registers and fixes the plugin list on its own timing.)
 -- ---------------------------------------------------------------------------
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
-events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         ITCH.Store.Init()
     elseif event == "PLAYER_LOGIN" then
         CheckWhatsNew()
-        RegisterBrokerFeed()
         if ITCH.Minimap then ITCH.Minimap.ApplyVisibility() end
-    elseif event == "PLAYER_ENTERING_WORLD" then
-        FixTitanPluginListName()
     end
 end)
 
 ITCH.Core = {
     CheckWhatsNew = CheckWhatsNew,
-    RegisterBrokerFeed = RegisterBrokerFeed,
-    FixTitanPluginListName = FixTitanPluginListName,
 }
