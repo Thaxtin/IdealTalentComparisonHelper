@@ -24,6 +24,14 @@ local Model = ITCH.Model
 local IE = {}
 ITCH.ImportExport = IE
 
+-- Diagnostic notes (Log.lua, test builds), reached through this
+-- nil-guarded local like every other call site: with Log.lua removed
+-- (the shipping-build shape) a note silently does nothing.
+local function Note(kind, detail)
+    local L = ITCH.Log
+    if L then L.Note(kind, detail) end
+end
+
 -- ---------------------------------------------------------------------------
 -- Position tables: talents sorted by row (posY) then column (posX),
 -- per group — the order every site calculator uses.
@@ -490,8 +498,9 @@ local FORMAT_NAMES = {
     itch = "an ITCH string",
 }
 
--- Parse(text, catalog) -> build, note | nil, errorText
-function IE.Parse(text, catalog)
+-- ParseInner(text, catalog) -> build, note | nil, errorText
+-- (IE.Parse below wraps this and notes every refusal.)
+local function ParseInner(text, catalog)
     text = (text or ""):gsub("^%s+", ""):gsub("%s+$", "")
     local format = IE.Detect(text)
     if not format then
@@ -583,6 +592,21 @@ function IE.Parse(text, catalog)
         return build, "the game's string carries ranks only, so the point order was derived"
     end
     return nil, "unsupported format"
+end
+
+-- Parse(text, catalog) -> build, note | nil, errorText
+-- Every refusal leaves one diagnostic note (kind "import-reject"):
+-- which adapter refused, and the plain reason ITCH showed the
+-- player. The pasted text itself is NEVER stored — a refused link
+-- can be long, and the reason is the evidence that matters.
+function IE.Parse(text, catalog)
+    local build, noteOrErr = ParseInner(text, catalog)
+    if not build then
+        local format = IE.Detect(text)
+        local who = (format and FORMAT_NAMES[format]) or "unrecognised input"
+        Note("import-reject", who .. ": " .. tostring(noteOrErr or "rejected"))
+    end
+    return build, noteOrErr
 end
 
 -- Encode(format, catalog, build) -> string | nil, errorText

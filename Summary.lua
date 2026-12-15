@@ -12,6 +12,13 @@ local _, ITCH = ...
 local Model = ITCH.Model
 local DB = ITCH.EffectDB
 
+-- Diagnostic notes (Log.lua, test builds) via the usual nil-guarded
+-- local: with Log.lua removed (shipping shape) a note does nothing.
+local function Note(kind, detail)
+    local L = ITCH.Log
+    if L then L.Note(kind, detail) end
+end
+
 local Summary = {}
 ITCH.Summary = Summary
 
@@ -24,6 +31,9 @@ local function RenderEffect(effect, rank)
         if not vals then return nil end
         local ok, text = pcall(string.format, effect.text, unpack(vals))
         if ok then return text end
+        -- The effect's own numbers would not format — a data fault in
+        -- the catalogue, noted (test builds) instead of failing silent.
+        Note("error", "an effect line's numbers would not format — line left unrendered")
         return nil
     end
     return effect.text

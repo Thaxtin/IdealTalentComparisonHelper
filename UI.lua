@@ -20,6 +20,13 @@ local IE = ITCH.ImportExport
 local UI = {}
 ITCH.UI = UI
 
+-- Diagnostic notes (Log.lua, test builds) via the usual nil-guarded
+-- local: with Log.lua removed (shipping shape) a note does nothing.
+local function Note(kind, detail)
+    local L = ITCH.Log
+    if L then L.Note(kind, detail) end
+end
+
 local WIN_W, WIN_H = 1240, 790
 local PANEL_W, PANEL_H = 598, 468
 local TREE_Y, TREE_H = 64, 246        -- panel-relative
@@ -1135,7 +1142,7 @@ function UI.Build()
 
     -- Keep live panels honest when the client reports a config change.
     if type(pcall) == "function" then
-        pcall(function()
+        local refreshOK = pcall(function()
             f:RegisterEvent("TRAIT_CONFIG_UPDATED")
             f:SetScript("OnEvent", function()
                 if f:IsShown() then
@@ -1153,6 +1160,12 @@ function UI.Build()
                 end
             end)
         end)
+        if not refreshOK then
+            -- The live-refresh hook never installed; panels would go
+            -- stale on a config change with no sign. Noted (test
+            -- builds) instead of failing silent.
+            Note("error", "the live-refresh event hook would not install — panels may go stale")
+        end
     end
     return f
 end

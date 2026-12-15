@@ -65,6 +65,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.3",
+        lines = {
+            "Under the hood: ITCH now keeps a small diagnostic log in test builds so problems are easier to track down. It notes only things that go wrong — a value the game won't let ITCH read, a link ITCH has to refuse — never your builds or anything you type, and it stays in ITCH's own saved data. Nothing about how ITCH looks or works changes.",
+        },
+    },
+    {
         version = "1.0.2",
         lines = {
             "Wowhead Forever links work again: links copied from the current Wowhead calculator were being refused, and links ITCH exported were missing the marker those links carry — both now use the real link shape. Mobalytics links are checked strictly end to end, so a half-copied link is refused with an explanation instead of importing half a build, and the game's own build strings from older versions read correctly.",

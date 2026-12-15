@@ -10,6 +10,9 @@ ITCH.Store = Store
 local DEFAULTS = {
     everInstalled = false,
     whatsNewSeen = {},
+    -- Diagnostic notes (Log.lua): an array of { t=, kind=, detail=,
+    -- n= } entries, capped by Log.CAP. Test builds only.
+    log = {},
     settings = {
         showMinimapButton = true,
         minimapAngle = 135,
