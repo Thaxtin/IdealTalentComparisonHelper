@@ -22,6 +22,22 @@ local DEFAULTS = {
     settings = {
         showMinimapButton = true,
         minimapAngle = 135,
+        -- Titan Panel feed (Titan.lua, 1.0.7): what ITCH's bar
+        -- button shows and what its clicks do. Titan's own
+        -- per-plugin toggles (show/hide, icon, label text, right
+        -- side) are NOT stored here — they live in Titan's own
+        -- settings, where Titan keeps them; ITCH reads and flips
+        -- them through Titan's own calls, never a private copy.
+        titan = {
+            content = "talents", -- talents | legacy | both
+            show = "both",       -- both | icon | text
+            spec = "specsplit",  -- specsplit | spec | numbers | neither
+            clicks = {
+                LeftButton = "window",
+                RightButton = "menu",
+                MiddleButton = "settings",
+            },
+        },
     },
     -- saves[kind][classKey][saveName] = saved build record
     saves = { talents = {}, legacy = {} },

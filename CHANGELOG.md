@@ -1,5 +1,11 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.7
+
+Titan Panel grows up: the bar button is now a real display. Choose what it shows — your talent build, your Legacy, or both — how your spec is written (spec name and split, name only, numbers only, or neither), and whether it shows icon and text, icon only, or text only, all from the button's own right-click menu, which is also where you choose what the left, right and middle clicks each do.
+
+The middle click opens ITCH's own page inside Titan Panel's settings, where Titan's toggles for the button live (including which side of the bar it sits on and hiding it). Exports are named now, too: the export box shows the build's name alongside its string, and an ITCH string carries the name inside it, so a build you import arrives wearing the name it was sent with.
+
 ## 1.0.6
 
 Under the hood: ITCH's saved data — your settings, saved builds, guide and minimap button position — now lives under the addon's full name instead of the short one, so every Ideal addon's saved data is easy to tell apart. Everything you already have carries across automatically the first time this version loads. Nothing about how ITCH looks or works changes.

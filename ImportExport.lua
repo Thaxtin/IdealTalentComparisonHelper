@@ -386,6 +386,35 @@ local function Checksum(payload)
     return string.format("%04x", sum % 65536)
 end
 
+-- The name an export carries (1.0.7, scope ledger L54): the name
+-- the build already wears when it has a real one — a save's name, a
+-- name that arrived inside an imported ITCH string — and the
+-- auto-name otherwise (the same naming imports and saves use). A
+-- fresh build's placeholder label ("Build") is not a name.
+function IE.ExportName(catalog, build)
+    local label = build and build.label
+    if type(label) == "string" and label ~= "" and label ~= "Build" then
+        return label
+    end
+    return Model.AutoName(build, catalog, "ITCH")
+end
+
+-- The name rides in the ITCH string's last field. An auto-name holds
+-- spaces, slashes and an em dash — all safe in the payload — but a
+-- build the player renamed can hold anything, so the payload's own
+-- separators and the escape character itself are percent-escaped.
+local function EscapeName(name)
+    return (name:gsub("[%%;~,]", function(c)
+        return string.format("%%%02X", c:byte())
+    end))
+end
+
+local function UnescapeName(text)
+    return (text:gsub("%%(%x%x)", function(hex)
+        return string.char(tonumber(hex, 16))
+    end))
+end
+
 function IE.EncodeITCH(catalog, build)
     local kindChar = catalog.kind == "legacy" and "L" or "T"
     local indexOf, entryIndexOf = {}, {}
@@ -410,8 +439,15 @@ function IE.EncodeITCH(catalog, build)
             if indexOf[nodeID] then orderParts[#orderParts + 1] = tostring(indexOf[nodeID]) end
         end
     end
+    -- The fourth field is the build's name (1.0.7, L54), covered by
+    -- the same checksum. Strings written before 1.0.7 have no name
+    -- field and import exactly as they always did (auto-named); a
+    -- pre-1.0.7 importer reading a named string reads the picks
+    -- untouched and the name as order tokens it cannot resolve —
+    -- skipped, with the order derived instead (see BUILD-NOTES).
     local payload = kindChar .. (catalog.classFile or "") .. ";" ..
-        table.concat(picks, ",") .. ";" .. table.concat(orderParts, ",")
+        table.concat(picks, ",") .. ";" .. table.concat(orderParts, ",") ..
+        ";" .. EscapeName(IE.ExportName(catalog, build))
     return "!ITCH1!" .. payload .. "~" .. Checksum(payload)
 end
 
@@ -421,9 +457,16 @@ local function ParseITCH(catalog, str)
     if Checksum(payload) ~= sum then
         return nil, "that ITCH string's check code doesn't match — it was copied incompletely or changed"
     end
-    local kindChar, classFile, picksPart, orderPart =
-        payload:match("^([TL])([%w]+);([^;]*);?(.*)$")
+    local kindChar, classFile, rest =
+        payload:match("^([TL])([%w]+);(.*)$")
     if not kindChar then return nil, "that ITCH string is damaged" end
+    -- Fields after the class: picks, order, and (1.0.7) the name.
+    -- Older strings carry only the first two.
+    local fields = {}
+    for field in (rest .. ";"):gmatch("([^;]*);") do
+        fields[#fields + 1] = field
+    end
+    local picksPart, orderPart, namePart = fields[1], fields[2], fields[3]
     local wantKind = catalog.kind == "legacy" and "L" or "T"
     if kindChar ~= wantKind then
         return nil, catalog.kind == "legacy"
@@ -470,7 +513,14 @@ local function ParseITCH(catalog, str)
         build.order = Model.DeriveOrder(catalog, build) or {}
         build.orderDerived = true
     end
-    build.label = Model.AutoName(build, catalog, "ITCH")
+    -- A name that arrived inside the string is the build's name;
+    -- a string without one is auto-named, exactly as before 1.0.7.
+    local sentName = namePart and UnescapeName(namePart) or nil
+    if sentName and sentName ~= "" then
+        build.label = sentName
+    else
+        build.label = Model.AutoName(build, catalog, "ITCH")
+    end
     return build
 end
 
