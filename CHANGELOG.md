@@ -1,5 +1,9 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.10
+
+The four tabs — Talents, Legacy, What's New and About — wear the family's house style now: deep red-brown buttons with a hairline gold edge, the same kit its sibling addons use. The tab you're on carries a gold underline and brighter letters, so you can always see where you are at a glance.
+
 ## 1.0.9
 
 The window wears the family dress now: the red-and-gold banner plate across the top, the addon's name in engraved gold letters with its one-line description beneath it, and the family footer along the bottom. Headings and names are gold and everything you read is cream — the family's three text tiers, same as its sibling addons.

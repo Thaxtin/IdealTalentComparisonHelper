@@ -45,6 +45,10 @@ local SUM_Y, SUM_H = 358, 84
 local GOLD = { 1, 0.82, 0 }          -- landmark gold, |cffffd200
 local CREAM = { 0.92, 0.90, 0.84 }   -- body cream
 
+-- House kit edge (SOP §7): the hairline gold every house
+-- backdrop wears.
+local HOUSE_EDGE = { 0.85, 0.65, 0.25 }
+
 UI.WIN_W, UI.WIN_H = WIN_W, WIN_H
 UI.PANEL_W, UI.PANEL_H = PANEL_W, PANEL_H
 UI.TREE_Y, UI.TREE_H = TREE_Y, TREE_H
@@ -86,6 +90,47 @@ local function MakeButton(parent, text, w, x, y, onClick)
     return b
 end
 UI.MakeButton = MakeButton
+
+-- Tabs wear the house kit whole (SOP §§7–8, 1.0.10 — IRS's
+-- MakeButton and tab construction are the reference): a
+-- BackdropTemplate button in the house backdrop, a pale-gold
+-- GameFontNormal label, the kit's highlight/pushed pair, and the
+-- gold underline only the active tab wears. ShowPage drives the
+-- selection pair — underline visibility and label shade — so
+-- every tab stays clickable and the active one reads at a glance.
+local TAB_W, TAB_H, TAB_PITCH = 104, 24, 110
+local function MakeTabButton(parent, text, x, y, onClick)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(TAB_W, TAB_H)
+    b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    b:SetBackdropColor(0.23, 0.06, 0.05, 1)
+    b:SetBackdropBorderColor(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
+    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetAllPoints(b)
+    fs:SetTextColor(1, 0.87, 0.60)
+    b:SetFontString(fs)
+    b._label = fs
+    local hi = b:CreateTexture()
+    hi:SetAllPoints(b)
+    hi:SetColorTexture(1, 0.85, 0.4, 0.16)
+    b:SetHighlightTexture(hi)
+    local pu = b:CreateTexture()
+    pu:SetAllPoints(b)
+    pu:SetColorTexture(0, 0, 0, 0.28)
+    b:SetPushedTexture(pu)
+    b:SetText(text or "")
+    local u = b:CreateTexture(nil, "ARTWORK")
+    u:SetSize(TAB_W - 4, 2)
+    u:SetPoint("BOTTOM", b, "BOTTOM", 0, 2)
+    u:SetColorTexture(1, 0.82, 0.35, 1)
+    u:Hide()
+    b._tabUnderline = u
+    if onClick then b:SetScript("OnClick", onClick) end
+    return b
+end
+UI.MakeTabButton = MakeTabButton
 
 local UpdateScrollBar -- forward declaration (defined below)
 
@@ -1107,8 +1152,18 @@ function UI.ShowPage(id)
     for _, def in ipairs(TAB_DEFS) do
         local page = UI.PageFrame(def.id)
         if page then page:Hide() end
-        if UI.tabButtons[def.id] then
-            UI.tabButtons[def.id]:SetEnabled(def.id ~= id)
+        -- Selection is the SOP §8 pair (1.0.10): the active tab
+        -- wears the gold underline and the bright label; the rest
+        -- sit at the dimmer shade. Every tab stays clickable —
+        -- clicking the active tab is a harmless no-op.
+        local b = UI.tabButtons[def.id]
+        if b then
+            local active = def.id == id
+            if b._tabUnderline then b._tabUnderline:SetShown(active) end
+            if b._label then
+                if active then b._label:SetTextColor(1, 0.87, 0.60)
+                else b._label:SetTextColor(0.70, 0.64, 0.55) end
+            end
         end
     end
     local page = UI.PageFrame(id)
@@ -1247,9 +1302,9 @@ function UI.Build()
     local tx = 16
     for _, def in ipairs(TAB_DEFS) do
         local id = def.id
-        local b = MakeButton(f, def.label, 110, tx, -68, function() UI.ShowPage(id) end)
+        local b = MakeTabButton(f, def.label, tx, -68, function() UI.ShowPage(id) end)
         UI.tabButtons[id] = b
-        tx = tx + 114
+        tx = tx + TAB_PITCH
     end
 
     BuildPanelPage("talents", true)
