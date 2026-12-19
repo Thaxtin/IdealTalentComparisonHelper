@@ -28,11 +28,22 @@ local function Note(kind, detail)
 end
 
 local WIN_W, WIN_H = 1240, 790
-local PANEL_W, PANEL_H = 598, 468
+local PANEL_W, PANEL_H = 598, 448
+-- Page frames anchor at the SOP content anchor TOPLEFT (8, -100)
+-- under the banner plate (1.0.9); the 44px the header grew by is
+-- absorbed by the panel summary (SUM_H 104 -> 84) and the compare
+-- region, so every page's content still ends clear of the footer.
+local PAGE_W, PAGE_H = WIN_W - 16, WIN_H - 100
 local TREE_Y, TREE_H = 64, 246        -- panel-relative
 local STATUS_Y = 314
 local SUMHEAD_Y = 336
-local SUM_Y, SUM_H = 358, 104
+local SUM_Y, SUM_H = 358, 84
+
+-- Text tiers (family SOP §10, 1.0.9): landmark gold for headings
+-- and names, body cream for everything a player reads. A label
+-- nobody coloured is a defect, not a default.
+local GOLD = { 1, 0.82, 0 }          -- landmark gold, |cffffd200
+local CREAM = { 0.92, 0.90, 0.84 }   -- body cream
 
 UI.WIN_W, UI.WIN_H = WIN_W, WIN_H
 UI.PANEL_W, UI.PANEL_H = PANEL_W, PANEL_H
@@ -51,9 +62,16 @@ local function MakeFrame(parent, w, h, x, y, template)
 end
 UI.MakeFrame = MakeFrame
 
-local function MakeLabel(parent, text, x, y, template)
+-- Labels default to body cream (SOP §10); pass gold = true for the
+-- landmark labels (headings, names that act as headings).
+local function MakeLabel(parent, text, x, y, template, gold)
     local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontNormal")
     fs:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    if gold then
+        fs:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    else
+        fs:SetTextColor(CREAM[1], CREAM[2], CREAM[3])
+    end
     fs:SetText(text or "")
     return fs
 end
@@ -69,6 +87,8 @@ local function MakeButton(parent, text, w, x, y, onClick)
 end
 UI.MakeButton = MakeButton
 
+local UpdateScrollBar -- forward declaration (defined below)
+
 local function MakeScrollText(parent, w, h, x, y)
     local scroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
     scroll:SetSize(w, h)
@@ -81,16 +101,38 @@ local function MakeScrollText(parent, w, h, x, y)
     text:SetWidth(w - 22)
     text:SetJustifyH("LEFT")
     text:SetWordWrap(true)
+    -- Scroll text is body text: cream (SOP §10). Landmarks inside
+    -- it (About names, What's New versions) ride inline gold codes.
+    text:SetTextColor(CREAM[1], CREAM[2], CREAM[3])
     text:SetText("")
-    return { scroll = scroll, content = content, text = text, w = w, h = h }
+    local box = { scroll = scroll, content = content, text = text, w = w, h = h }
+    UpdateScrollBar(box)
+    return box
 end
 UI.MakeScrollText = MakeScrollText
 
+-- The template's scrollbar shows exactly when the content overflows
+-- its frame and hides when everything fits whole (SOP §8, 1.0.9):
+-- a wheel-only region reads as finished at its last visible row.
+UpdateScrollBar = function(box)
+    local bar = box.scroll and box.scroll.ScrollBar
+    if not bar then return end
+    if box.content:GetHeight() > box.scroll:GetHeight() then
+        bar:Show()
+    else
+        bar:Hide()
+    end
+end
+UI.UpdateScrollBar = UpdateScrollBar
+
 local function SetScrollText(box, lines)
     box.text:SetText(table.concat(lines or {}, "\n"))
+    -- The scroll child is sized to the text's rendered height, so
+    -- the scroll range is the text's own — never padded, never short.
     local h = box.text:GetStringHeight() or box.h
-    box.content:SetSize(box.w - 18, math.max(h, box.h))
+    box.content:SetSize(box.w - 18, h)
     if box.scroll.UpdateScrollChildRect then box.scroll:UpdateScrollChildRect() end
+    UpdateScrollBar(box)
 end
 UI.SetScrollText = SetScrollText
 
@@ -121,7 +163,8 @@ function Panel.new(parent, kind, side, x, y)
         insets = { left = 4, right = 4, top = 4, bottom = 4 },
     })
 
-    p.titleLabel = MakeLabel(f, "", 10, -8)
+    -- The panel's build name is a heading: landmark gold (SOP §10).
+    p.titleLabel = MakeLabel(f, "", 10, -8, nil, true)
     p.subLabel = MakeLabel(f, "", 10, -26, "GameFontNormalSmall")
 
     -- Button row (panel-relative y = -40)
@@ -161,8 +204,8 @@ function Panel.new(parent, kind, side, x, y)
     p.statusLabel = MakeLabel(f, "", 10, -STATUS_Y, "GameFontNormalSmall")
     p.statusLabel:SetWidth(PANEL_W - 20)
     p.statusLabel:SetWordWrap(true)
-    -- Summary header + expand
-    p.sumTitle = MakeLabel(f, "Summary", 10, -SUMHEAD_Y)
+    -- Summary header + expand (the heading is a landmark: gold)
+    p.sumTitle = MakeLabel(f, "Summary", 10, -SUMHEAD_Y, nil, true)
     p.expandBtn = MakeButton(f, "Expand", 56, PANEL_W - 66, -SUMHEAD_Y, function()
         p:SetExpanded(not p.expanded)
     end)
@@ -218,6 +261,7 @@ function Panel:SetExpanded(on)
         self.summaryBox.scroll:SetSize(PANEL_W - 16, SUM_H)
         self.expandBtn:SetText("Expand")
     end
+    UpdateScrollBar(self.summaryBox)
     self:RefreshSummary()
 end
 
@@ -783,7 +827,9 @@ local function GetPopup()
     })
     f:Hide()
     popup = { frame = f, children = {} }
-    popup.title = MakeLabel(f, "", 14, -10, "GameFontNormalLarge")
+    -- Popup titles are landmarks: gold (SOP §10).
+    popup.title = MakeLabel(f, "", 14, -10, "GameFontNormalLarge", true)
+    UI.popupTitle = popup.title
     popup.note = MakeLabel(f, "", 14, -248, "GameFontNormalSmall")
     popup.note:SetWidth(532)
     popup.note:SetWordWrap(true)
@@ -911,7 +957,7 @@ end
 UI.pages = {}
 
 local function BuildGuideBar(page, kind, withLevel)
-    local bar = MakeFrame(page.frame, WIN_W - 20, 66, 10, -58)
+    local bar = MakeFrame(page.frame, PAGE_W - 20, 66, 10, -58)
     page.guideBar = bar
     page.autoBtn = MakeButton(bar, "Auto: Off", 76, 0, -34, function()
         local on = not Guide.IsAuto(kind)
@@ -933,7 +979,7 @@ local function BuildGuideBar(page, kind, withLevel)
         UI.RefreshAll(kind)
     end)
     page.guideText = MakeLabel(bar, "", 0, 0, "GameFontNormal")
-    page.guideText:SetWidth(WIN_W - 40)
+    page.guideText:SetWidth(PAGE_W - 40)
     page.guideText:SetWordWrap(true)
 
     if withLevel then
@@ -966,10 +1012,10 @@ local function BuildGuideBar(page, kind, withLevel)
     end
 
     -- Search (both pages): highlights matching talents + summary lines.
-    MakeLabel(bar, "Search:", WIN_W - 250, -38, "GameFontNormalSmall")
+    MakeLabel(bar, "Search:", PAGE_W - 250, -38, "GameFontNormalSmall")
     local eb = CreateFrame("EditBox", nil, bar, "InputBoxTemplate")
     eb:SetSize(180, 24)
-    eb:SetPoint("TOPLEFT", bar, "TOPLEFT", WIN_W - 200, -34)
+    eb:SetPoint("TOPLEFT", bar, "TOPLEFT", PAGE_W - 200, -34)
     eb:SetAutoFocus(false)
     eb:SetScript("OnTextChanged", function(self)
         local q = (self:GetText() or ""):lower()
@@ -983,23 +1029,24 @@ local function BuildGuideBar(page, kind, withLevel)
 end
 
 local function BuildPanelPage(kind, withLevel)
-    local pageFrame = MakeFrame(UI.frame, WIN_W, WIN_H - 56, 0, -56)
+    local pageFrame = MakeFrame(UI.frame, PAGE_W, PAGE_H, 8, -100)
     local page = { kind = kind, frame = pageFrame }
     BuildGuideBar(page, kind, withLevel)
     page.left = Panel.new(pageFrame, kind, "left", 10, -128)
-    page.right = Panel.new(pageFrame, kind, "right", WIN_W - PANEL_W - 10, -128)
+    page.right = Panel.new(pageFrame, kind, "right", PAGE_W - PANEL_W - 10, -128)
+    -- The compare heading is a landmark: gold (SOP §10).
     local compLabel = MakeLabel(pageFrame,
         kind == "legacy" and "Compare — right panel against left panel"
-            or "Compare — sandbox (right) against live (left)", 10, -604)
+            or "Compare — sandbox (right) against live (left)", 10, -584, nil, true)
     page.compareLabel = compLabel
-    page.compareBox = MakeScrollText(pageFrame, WIN_W - 20, 96, 10, -622)
+    page.compareBox = MakeScrollText(pageFrame, PAGE_W - 20, 60, 10, -602)
     UI.pages[kind] = page
     return page
 end
 
 local function BuildTextPage(name)
-    local pageFrame = MakeFrame(UI.frame, WIN_W, WIN_H - 56, 0, -56)
-    local box = MakeScrollText(pageFrame, WIN_W - 20, WIN_H - 130, 10, -58)
+    local pageFrame = MakeFrame(UI.frame, PAGE_W, PAGE_H, 8, -100)
+    local box = MakeScrollText(pageFrame, PAGE_W - 20, PAGE_H - 86, 10, -58)
     pageFrame:Hide()
     return { frame = pageFrame, box = box }
 end
@@ -1010,7 +1057,12 @@ local ABOUT_DESCRIPTION =
 local function FillAbout()
     local page = UI.aboutPage
     local lines = {}
-    lines[#lines + 1] = ITCH.NAME .. " " .. ITCH.VERSION
+    -- Text tiers (SOP §§9–10, 1.0.9): the heading, the family
+    -- section title and each family entry's NAME wear landmark
+    -- gold inline; everything else is the scroll text's body
+    -- cream. The family lines themselves are the master's
+    -- canonical lines, verbatim, published-only (IRS + IDLE).
+    lines[#lines + 1] = "|cffffd200" .. ITCH.NAME .. " " .. ITCH.VERSION .. "|r"
     lines[#lines + 1] = "Author: Thaxtin"
     lines[#lines + 1] = ""
     lines[#lines + 1] = ABOUT_DESCRIPTION
@@ -1018,9 +1070,9 @@ local function FillAbout()
     lines[#lines + 1] = "MIT License — Copyright (c) 2026 Thaxtin"
     lines[#lines + 1] = "Questions or bugs: leave a comment on this addon's CurseForge page."
     lines[#lines + 1] = ""
-    lines[#lines + 1] = "Other Ideal addons:"
-    lines[#lines + 1] = "Ideal Reminder System (IRS) — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type."
-    lines[#lines + 1] = "Ideal Dungeon Level Explorer (IDLE) — dungeon timing at a glance: the level you can pick up ALL of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye)."
+    lines[#lines + 1] = "|cffffd200Other Ideal addons:|r"
+    lines[#lines + 1] = "|cffffd200Ideal Reminder System (IRS)|r — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type."
+    lines[#lines + 1] = "|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing at a glance: the level you can pick up ALL of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye)."
     lines[#lines + 1] = ""
     lines[#lines + 1] = "Usage: /itch opens this window (/itch legacy opens the Legacy tab). Left-click a talent in a sandbox panel to add a point, right-click to remove one, Shift-click to switch a choice talent."
     lines[#lines + 1] = ""
@@ -1032,7 +1084,9 @@ local function FillWhatsNew()
     local page = UI.whatsNewPage
     local lines = {}
     for _, entry in ipairs(ITCH.WHATS_NEW) do
-        lines[#lines + 1] = "Version " .. entry.version
+        -- Two-tier text (SOP §11): the version line is a landmark
+        -- (gold), the entries are body cream.
+        lines[#lines + 1] = "|cffffd200Version " .. entry.version .. "|r"
         for _, l in ipairs(entry.lines) do
             lines[#lines + 1] = "• " .. l
         end
@@ -1064,8 +1118,13 @@ function UI.ShowPage(id)
         UI.RefreshAll(id)
     elseif id == "about" then
         FillAbout()
+        -- The page opens at its own top (SOP §9): the scroll
+        -- resets on every show, so the first thing seen is the
+        -- addon's own name, never a page left partway down.
+        UI.aboutPage.box.scroll:SetVerticalScroll(0)
     elseif id == "whatsnew" then
         FillWhatsNew()
+        UI.whatsNewPage.box.scroll:SetVerticalScroll(0)
     end
 end
 
@@ -1130,17 +1189,65 @@ function UI.Build()
     watermark:SetDrawLayer("ARTWORK", 7)
     UI.watermark = watermark
 
-    local title = MakeLabel(f, ITCH.NAME .. " " .. ITCH.VERSION, 14, -10, "GameFontNormalLarge")
+    -- Banner plate (family SOP §4, 1.0.9): IdealBanner.tga shown
+    -- as three texcoord slices of the one file, all height 52 —
+    -- fixed 104px caps, the centre stretched cap to cap.
+    -- Construction copied from IDLE (IdealDungeonLevelExplorer.lua)
+    -- and IRS (Options.lua), which are identical. No ornaments
+    -- over the plate: the title and subtitle are all that float
+    -- on it. IdealBanner.tga is a NEW file in the folder: this
+    -- build needs a full client restart on install to catalogue it.
+    local bannerPath = "Interface\\AddOns\\IdealTalentComparisonHelper\\IdealBanner"
+    local function BannerSlice(l, r)
+        local t = f:CreateTexture(nil, "ARTWORK")
+        t:SetTexture(bannerPath)
+        t:SetTexCoord(l, r, 0, 1)
+        t:SetHeight(52)
+        return t
+    end
+    local bLeft = BannerSlice(0, 0.125)
+    bLeft:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -8)
+    bLeft:SetWidth(104)
+    local bRight = BannerSlice(0.875, 1)
+    bRight:SetPoint("TOPRIGHT", f, "TOPRIGHT", -20, -8)
+    bRight:SetWidth(104)
+    local bCenter = BannerSlice(0.125, 0.875)
+    bCenter:SetPoint("TOPLEFT", bLeft, "TOPRIGHT", 0, 0)
+    bCenter:SetPoint("TOPRIGHT", bRight, "TOPLEFT", 0, 0)
+    UI.bannerSlices = { left = bLeft, center = bCenter, right = bRight }
+
+    -- Title (SOP §5): the full name + version read from the .toc,
+    -- in Cinzel Bold 20pt — set defensively: if the font ever
+    -- fails to load, the title falls back to GameFontNormalLarge
+    -- instead of going blank. (The twins' construction verbatim.)
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    UI.titleCinzel = title:SetFont(
+        "Interface\\AddOns\\IdealTalentComparisonHelper\\CinzelBold.ttf", 20, "")
+    if not UI.titleCinzel then
+        title:SetFontObject("GameFontNormalLarge")
+    end
+    title:SetPoint("TOP", f, "TOP", 0, -17)
+    title:SetText(ITCH.NAME .. " v" .. ITCH.VERSION)
+    title:SetTextColor(0.83, 0.69, 0.22) -- metallic gold (SOP §5)
     UI.titleLabel = title
+
+    -- Subtitle (SOP §5): the addon's one-line identity, always
+    -- present, pale gold under the title.
+    local sub = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    sub:SetPoint("TOP", title, "BOTTOM", 0, -2)
+    sub:SetText("See what a build does — and what you'd gain or lose by changing it.")
+    sub:SetTextColor(1, 0.87, 0.60)
+    UI.subtitleLabel = sub
+
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPLEFT", f, "TOPLEFT", WIN_W - 34, -6)
     close:SetScript("OnClick", function() UI.Hide() end)
 
     UI.tabButtons = {}
-    local tx = 14
+    local tx = 16
     for _, def in ipairs(TAB_DEFS) do
         local id = def.id
-        local b = MakeButton(f, def.label, 110, tx, -34, function() UI.ShowPage(id) end)
+        local b = MakeButton(f, def.label, 110, tx, -68, function() UI.ShowPage(id) end)
         UI.tabButtons[id] = b
         tx = tx + 114
     end
@@ -1164,6 +1271,17 @@ function UI.Build()
     end)
     UI.minimapTick = tick
     MakeLabel(f, "Show the minimap button", 38, -(WIN_H - 30), "GameFontNormalSmall")
+
+    -- Footer (family SOP §12, 1.0.9): the credit plus one "Also:"
+    -- per other PUBLISHED addon — name and slash only, no
+    -- descriptions — in the signature dim gold, bottom centre.
+    -- Centred on the wide window, it clears the minimap tick at
+    -- bottom-left by a wide margin.
+    local footer = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    footer:SetPoint("BOTTOM", f, "BOTTOM", 0, 8)
+    footer:SetText("An Ideal addon by Thaxtin  |  Also: Ideal Reminder System (/irs)  |  Also: Ideal Dungeon Level Explorer (/idle)")
+    footer:SetTextColor(0.62, 0.53, 0.36)
+    UI.footerLabel = footer
 
     -- Keep live panels honest when the client reports a config change.
     if type(pcall) == "function" then

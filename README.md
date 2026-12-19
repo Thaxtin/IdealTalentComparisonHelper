@@ -1,6 +1,6 @@
 # Ideal Talent Comparison Helper
 
-**Status:** version 1.0.8 — in development, not yet published.
+**Status:** version 1.0.9 — in development, not yet published.
 
 ## Reporting a problem
 

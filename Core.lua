@@ -66,6 +66,13 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.9",
+        lines = {
+            "The window wears the family dress now: the red-and-gold banner plate across the top, the addon's name in engraved gold letters with its one-line description beneath it, and the family footer along the bottom. Headings and names are gold and everything you read is cream — the family's three text tiers, same as its sibling addons.",
+            "Titan Panel now files ITCH under the family's own \"Ideal\" heading in its plugin menu. The About and What's New pages open at their tops, and a scrollbar appears only when there is more to read than fits the page.",
+        },
+    },
+    {
         version = "1.0.8",
         lines = {
             "Two small panel fixes. The window can no longer be dragged off the edge of the screen and lost — it stops at the screen edge now, the way its sibling addons do. And the panel now carries the Ideal mark ghosted behind its pages, the same watermark the rest of the family wears.",

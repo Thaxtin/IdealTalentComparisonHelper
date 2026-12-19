@@ -417,6 +417,63 @@ local function HandleClick(button, frame)
 end
 
 -- ---------------------------------------------------------------------------
+-- The family category "Ideal" (1.0.9; mechanism proven by IGOLD's
+-- pilot, v0.3.3, live-proven 2026-12-19). Titan's plugin menu files
+-- a plugin under a heading only when its category matches an entry
+-- in TITAN_PANEL_BUTTONS_PLUGIN_CATEGORY, with the heading text
+-- read from the same index of the menu-categories list — and that
+-- display list is NOT a global: it is a field of Titan's AceLocale
+-- locale table, reached via LibStub("AceLocale-3.0"):GetLocale(
+-- TITAN_ID, true), the route Titan's own TitanGlobal.lua documents.
+-- (The pilot's first build read a bare global for it, got nil, and
+-- its COUPLED guard aborted before either insert — "Ideal" never
+-- became a heading and the plugin appeared nowhere in the menu.)
+-- So: two INDEPENDENT guarded inserts, each insert-only-if-absent,
+-- each under its own guard — either route missing skips only its
+-- own insert. The registry category itself resolves in TitanLDB
+-- as (the .toc X-Category, mapped) OR the LDB object's category
+-- field OR "General" — ITCH's .toc carries no X-Category, so the
+-- object's category = "Ideal" below is what files it; these
+-- inserts give that category a heading to file under. No saved
+-- state: the not-already-present check IS the one-time rule (a
+-- sibling Ideal addon may have inserted it first, and a /reload
+-- must never duplicate it).
+-- ---------------------------------------------------------------------------
+local function EnsureIdealCategory()
+    -- (a) The internal category list: a plain Titan global.
+    local cats = _G.TITAN_PANEL_BUTTONS_PLUGIN_CATEGORY
+    if type(cats) == "table" then
+        local present = false
+        for _, c in ipairs(cats) do
+            if c == "Ideal" then present = true break end
+        end
+        if not present then table.insert(cats, "Ideal") end
+    end
+    -- (b) The display list: a field of Titan's AceLocale locale
+    -- table, reached by Titan's documented route. LibStub on this
+    -- client is a callable table, so the lookup goes through pcall
+    -- exactly as the LibDataBroker lookup below does; silent (true)
+    -- so a missing AceLocale yields nil, not an error.
+    if type(LibStub) == "function" or type(LibStub) == "table" then
+        local okLoc, AceLocale = pcall(LibStub, "AceLocale-3.0", true)
+        if okLoc and AceLocale and type(AceLocale.GetLocale) == "function" then
+            local okLocale, locale = pcall(AceLocale.GetLocale, AceLocale,
+                _G.TITAN_ID or "Titan", true)
+            if okLocale and type(locale) == "table" then
+                local menu = locale["TITAN_PANEL_MENU_CATEGORIES"]
+                if type(menu) == "table" then
+                    local present = false
+                    for _, c in ipairs(menu) do
+                        if c == "Ideal" then present = true break end
+                    end
+                    if not present then table.insert(menu, "Ideal") end
+                end
+            end
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------------
 -- Registration. The object keeps the full addon name, the bar shows
 -- the short name in its label (the standing Titan-button exception),
 -- and the plugin list keeps the full name via the fix below.
@@ -428,10 +485,19 @@ local function RegisterBrokerFeed()
     if type(LibStub) ~= "function" and type(LibStub) ~= "table" then return end
     local ok, LDB = pcall(LibStub, "LibDataBroker-1.1", true)
     if not ok or not LDB or not LDB.NewDataObject then return end
+    -- The category inserts land BEFORE the object is registered, so
+    -- the "Ideal" heading exists by the time Titan files the plugin
+    -- under it.
+    EnsureIdealCategory()
     if LDB:GetDataObjectByName(ITCH.NAME) then return end
     local label, text = ComposeDisplay(Settings(), "", "")
     feedObject = LDB:NewDataObject(ITCH.NAME, {
         type = "data source",
+        -- TitanLDB resolves the registry category as (the .toc
+        -- X-Category, mapped) OR this field OR "General". The .toc
+        -- carries no X-Category, so this field files the plugin
+        -- under the "Ideal" heading EnsureIdealCategory adds.
+        category = "Ideal",
         -- TitanLDB looks the plugin's .toc metadata (Version, Notes)
         -- up under tocname or the object name; the object name is the
         -- full display name, not the folder name, so without tocname
@@ -506,6 +572,7 @@ end)
 
 ITCH.Titan = {
     RegisterBrokerFeed = RegisterBrokerFeed,
+    EnsureIdealCategory = EnsureIdealCategory,
     FixTitanPluginListName = FixTitanPluginListName,
     Settings = Settings,
     FormatSegment = FormatSegment,
