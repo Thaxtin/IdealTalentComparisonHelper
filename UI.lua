@@ -1106,6 +1106,7 @@ function UI.Build()
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", function(self) self:StartMoving() end)
     f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    f:SetClampedToScreen(true)
     f:SetBackdrop({
         bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
@@ -1114,6 +1115,20 @@ function UI.Build()
     })
     f:Hide()
     UI.frame = f
+
+    -- Panel watermark (family carve-out, 2026-12-19): the ghosted
+    -- IdealMark at the settled parameters, construction copied from
+    -- IRS/IDLE. ARTWORK sublevel 7 is the proven seat on this client:
+    -- it paints over the panel's backdrop stack and under the text
+    -- (font strings are OVERLAY) and the child frames.
+    local watermark = f:CreateTexture(nil, "ARTWORK")
+    watermark:SetSize(300, 300)
+    watermark:SetPoint("CENTER", f, "CENTER", 0, -20)
+    watermark:SetTexture("Interface\\AddOns\\IdealTalentComparisonHelper\\IdealMark")
+    watermark:SetVertexColor(1, 0.82, 0.35)
+    watermark:SetAlpha(0.14)
+    watermark:SetDrawLayer("ARTWORK", 7)
+    UI.watermark = watermark
 
     local title = MakeLabel(f, ITCH.NAME .. " " .. ITCH.VERSION, 14, -10, "GameFontNormalLarge")
     UI.titleLabel = title

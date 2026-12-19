@@ -66,6 +66,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.8",
+        lines = {
+            "Two small panel fixes. The window can no longer be dragged off the edge of the screen and lost — it stops at the screen edge now, the way its sibling addons do. And the panel now carries the Ideal mark ghosted behind its pages, the same watermark the rest of the family wears.",
+        },
+    },
+    {
         version = "1.0.7",
         lines = {
             "Titan Panel grows up: the bar button is now a real display. Choose what it shows — your talent build, your Legacy, or both — how your spec is written (spec name and split, name only, numbers only, or neither), and whether it shows icon and text, icon only, or text only, all from the button's own right-click menu, which is also where you choose what the left, right and middle clicks each do.",
