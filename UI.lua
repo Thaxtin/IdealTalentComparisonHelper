@@ -33,7 +33,7 @@ local function Note(kind, detail)
 end
 
 local WIN_W, WIN_H = 1380, 870
-local PANEL_W, PANEL_H = 612, 500
+local PANEL_W, PANEL_H = 612, 474
 -- Page frames anchor at the SOP content anchor TOPLEFT (8, -100)
 -- under the banner plate (1.0.9). The redesign's geometry
 -- (1.0.17): the window is sized around the trees — tiles are one
@@ -53,16 +53,24 @@ local PANEL_W, PANEL_H = 612, 500
 -- panels, band heading, band — and everything still ends clear
 -- of the footer.
 local PAGE_W, PAGE_H = WIN_W - 16, WIN_H - 100
-local TREE_Y, TREE_H = 70, 400        -- panel-relative
-local STATUS_Y = 476
+local TREE_Y, TREE_H = 44, 400        -- panel-relative
+local STATUS_Y = 450
 -- The summary band (page-relative): heading row, then the band
--- frame. Its bottom edge (602 + 140 = 742) clears the page's
+-- frame. Its bottom edge (576 + 166 = 742) clears the page's
 -- footer zone (PAGE_H - 28 = 742) exactly, the S20 margin.
 -- Expand asks for a further BAND_EXPAND_GROWTH of window (and
 -- the band with it) — a request the screen rule below grants
 -- in part, not an entitlement (1.0.20).
-local BANDHEAD_Y = 582
-local BAND_Y, BAND_H = 602, 140
+-- 1.0.21 (Treatment B, Thaxtin's pick on the mock): the
+-- panels' button rows move to two columns in the strip
+-- between the panels, and the freed 26 (the row's 22 plus 4
+-- of its lower gap) shifts the whole stack up — TREE_Y
+-- 70 -> 44, STATUS_Y 476 -> 450, PANEL_H 500 -> 474,
+-- BANDHEAD_Y 582 -> 556, BAND_Y 602 -> 576, BAND_H 140 ->
+-- 166 — one number dealt three ways, the band's bottom
+-- unmoved at the footer reserve. See BuildPanelPage.
+local BANDHEAD_Y = 556
+local BAND_Y, BAND_H = 576, 166
 local BAND_EXPAND_GROWTH = 376
 
 -- The screen rule (1.0.20 — a standing rule of the window's
@@ -79,16 +87,19 @@ local BAND_EXPAND_GROWTH = 376
 --   Forever Talent Manager ships — never cached, so a changed
 --   display is honoured on the next sizing. The band is the
 --   window's only elastic zone: its height is the window's
---   height less the fixed stack (WIN_H - BAND_H = 730) in
+--   height less the fixed stack (WIN_H - BAND_H = 704) in
 --   every state, and it never goes below 28 (two rows) — if
 --   the screen is so short the cap would take the band under
 --   28, the margin yields first and the window takes the
 --   fixed stack plus 28. One sizing path serves both call
 --   sites (the initial build and SetBandExpanded); desired
 --   heights are unchanged (870 standing, +376 expanded as a
---   request). On a 1080 screen: standing 870, band 140 —
---   exactly as before; expanded 1040, band 310. On an
---   800-tall screen: 760 and 30 in both states.
+--   request). On a 1080 screen: standing 870, band 166;
+--   expanded 1040, band 336. On an 800-tall screen: 760 and
+--   56 in both states. (The stack was 730 through 1.0.20;
+--   1.0.21's Treatment B shift grew the band by the freed 26
+--   and the derived stack fell by the same 26 — the rule's
+--   text, margin and floor are untouched.)
 local SCREEN_MARGIN = 40
 local BAND_MIN_H = 28
 local FIXED_STACK = WIN_H - BAND_H
@@ -306,7 +317,7 @@ local Panel = {}
 Panel.__index = Panel
 UI.Panel = Panel
 
-function Panel.new(parent, kind, side, x, y)
+function Panel.new(parent, kind, side, x, y, column)
     local p = setmetatable({}, Panel)
     p.kind, p.side = kind, side
     p.catalog, p.build = nil, nil
@@ -318,30 +329,49 @@ function Panel.new(parent, kind, side, x, y)
 
     local f = MakeFrame(parent, PANEL_W, PANEL_H, x, y, "BackdropTemplate")
     p.frame = f
+    -- The panel ground (1.0.21 — Thaxtin: "just dark not
+    -- transparent", and gold edges "like the family colors"):
+    -- flat WHITE8X8 at the §2 sheet's colour but FULL alpha,
+    -- so the ground is opaque by construction — the DialogBox
+    -- background texture it replaces carries baked-in alpha
+    -- below 1.0 on this client (IRS's recorded 1.6.7 root
+    -- cause), which is why the world ghosted through. The
+    -- edge is the house kit's hairline at panel scale: the
+    -- same WHITE8X8 edge and HOUSE_EDGE gold MakeButton and
+    -- MakeTabButton wear (SOP §7). The tree region stays
+    -- backdropless; its ground is now this flat dark.
     f:SetBackdrop({
-        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-        tile = true, tileSize = 16, edgeSize = 16,
-        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1,
+        insets = { left = 1, right = 1, top = 1, bottom = 1 },
     })
+    f:SetBackdropColor(0.04, 0.04, 0.05, 1.0)
+    f:SetBackdropBorderColor(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
 
     -- The panel's build name is a heading: landmark gold (SOP §10).
     p.titleLabel = MakeLabel(f, "", 10, -8, nil, true)
     p.subLabel = MakeLabel(f, "", 10, -26, "GameFontNormalSmall")
 
-    -- Button row (panel-relative y = -40): the five everyday
-    -- buttons (1.0.17 — the redesign; the approved mock, item 5).
-    -- Import / Export / Save / Load live under More; the guide's
-    -- Lock lives in the guide row, beside its sentence.
-    local bx = 10
-    local function PB(text, w, fn, tip)
-        local b = MakeButton(f, text, w, bx, -40, function() fn(p) end, tip)
-        bx = bx + w + 4
+    -- The five everyday buttons (1.0.17's set, unchanged) live
+    -- in the panel's COLUMN in the middle strip since 1.0.21
+    -- (Treatment B — Thaxtin's pick on the mock): BuildPanelPage
+    -- builds the two column frames in the strip between the
+    -- panels and hands each panel its column; the buttons are
+    -- created here exactly as before — same handlers, same
+    -- tooltips, same fields — parented to the column instead of
+    -- the panel frame, uniform 54 wide, first at column y -20
+    -- stepping -26. Copy's label states its direction with the
+    -- mock's triangles. Import / Export / Save / Load live
+    -- under More; the guide's Lock lives in the guide row.
+    local by = -20
+    local function PB(text, fn, tip)
+        local b = MakeButton(column, text, 54, 0, by, function() fn(p) end, tip)
+        by = by - 26
         return b
     end
-    p.liveBtn = PB("Live", 44, function(self) UI.LoadLiveInto(self) end,
+    p.liveBtn = PB("Live", function(self) UI.LoadLiveInto(self) end,
         "Load your live build into this panel.")
-    p.copyBtn = PB(side == "left" and "Copy >" or "< Copy", 62, function(self)
+    p.copyBtn = PB(side == "left" and "Copy ▸" or "◂ Copy", function(self)
         local other = UI.GetOtherPanel(self)
         if other and self.build then
             other:SetBuild(Model.Clone(self.build), "sandbox")
@@ -349,7 +379,7 @@ function Panel.new(parent, kind, side, x, y)
             other:Refresh()
         end
     end, "Copy this panel's build into the other panel.")
-    p.clearBtn = PB("Clear", 48, function(self)
+    p.clearBtn = PB("Clear", function(self)
         -- Clear empties the PANEL — it never touched the game's
         -- build, only what this pane displays. The old handler
         -- gated on IsEditable, which the live panel never is, so
@@ -365,9 +395,9 @@ function Panel.new(parent, kind, side, x, y)
             self:Refresh()
         end
     end, "Empty this panel. Undo brings the build back.")
-    p.undoBtn = PB("Undo", 46, function(self) self:Undo() end,
+    p.undoBtn = PB("Undo", function(self) self:Undo() end,
         "Take back the last change in this panel.")
-    p.moreBtn = PB("More", 48, function(self) UI.ToggleMoreMenu(self) end,
+    p.moreBtn = PB("More", function(self) UI.ToggleMoreMenu(self) end,
         "Import, Export, Save and Load live here.")
 
     -- Tree region: its own frame at a fixed rect.
@@ -758,6 +788,53 @@ function Panel:RenderTree()
         hl:SetAllPoints(tile)
         hl:Hide()
         tile.highlight = hl
+        -- The search badge (1.0.21 — SEARCH-PRESENTATION-STUDY:
+        -- Thaxtin, from his screenshots of the game's own
+        -- talent frame: search should light up "like standard
+        -- blizzard UI with the flashy"). A DEDICATED texture —
+        -- tile.highlight keeps its one job as the guide's
+        -- next-point marker, and the pale action-button border
+        -- stops being the search mark with this build. The art
+        -- is the game's own: the atlas its talent template
+        -- ships for exactly this purpose, worn at the tile's
+        -- top-right corner, Blizzard's placement. The pulse is
+        -- a second texture, same atlas, ADD blend, driven by a
+        -- repeating AnimationGroup (alpha 0 -> 0.5 -> 0, one
+        -- second each way — the template's construction, built
+        -- in code), playing while the badge shows. That an
+        -- addon texture can SetAtlas this atlas on this client
+        -- is a NAMED LIVE-CHECK item (the brief's §4, first on
+        -- the list) — ITCH already SetAtlases a game atlas from
+        -- addon code on the minimap button and it renders live;
+        -- if this one does not resolve, the fallback is a
+        -- family-drawn magnifier, decided on that evidence.
+        local badge = tile:CreateTexture(nil, "OVERLAY")
+        badge:SetAtlas("talents-search-match")
+        badge:SetSize(28, 28)
+        badge:SetPoint("CENTER", tile, "TOPRIGHT", 0, 0)
+        badge:Hide()
+        tile.searchBadge = badge
+        local pulse = tile:CreateTexture(nil, "OVERLAY")
+        pulse:SetAtlas("talents-search-match")
+        pulse:SetBlendMode("ADD")
+        pulse:SetSize(28, 28)
+        pulse:SetPoint("CENTER", tile, "TOPRIGHT", 0, 0)
+        pulse:SetAlpha(0)
+        pulse:Hide()
+        tile.searchPulse = pulse
+        local pulseGroup = pulse:CreateAnimationGroup()
+        pulseGroup:SetLooping("REPEAT")
+        local pulseUp = pulseGroup:CreateAnimation("Alpha")
+        pulseUp:SetOrder(1)
+        pulseUp:SetFromAlpha(0)
+        pulseUp:SetToAlpha(0.5)
+        pulseUp:SetDuration(1)
+        local pulseDown = pulseGroup:CreateAnimation("Alpha")
+        pulseDown:SetOrder(2)
+        pulseDown:SetFromAlpha(0.5)
+        pulseDown:SetToAlpha(0)
+        pulseDown:SetDuration(1)
+        tile.searchPulseGroup = pulseGroup
         tile:SetScript("OnEnter", TileTooltip(self, node))
         tile:SetScript("OnLeave", function() UI.HideNodeTip() end)
         local panel = self
@@ -841,11 +918,44 @@ function Panel:UpdateTile(node)
         tile.icon:SetDesaturated(false)
         tile.icon:SetVertexColor(1, 1, 1)
     end
-    -- Search highlight: matching talent names get a visible marker.
+    -- Search presentation (1.0.21 — the study's §4): TOTAL.
+    -- Every call sets this tile's search state in both
+    -- directions — alpha and badge — so a typed character, a
+    -- deleted character and an emptied box all re-derive the
+    -- whole tree's presentation from the current query through
+    -- this one path, and clearing needs no code of its own.
+    -- (Before this build UpdateTile only ever SHOWED its mark
+    -- and was honest only because tiles are rebuilt whole.)
+    -- A match stands at full alpha wearing the badge, its
+    -- pulse playing; a non-match under an active query recedes
+    -- to whole-tile alpha 0.35 — the peers' mechanism (Lazy
+    -- Talents ships 0.35) — NEVER desaturation, which already
+    -- means unspent here (above) and greyed-by-level in
+    -- RenderTree: a ranked talent that doesn't match must not
+    -- render like an unranked one. The connectors are region
+    -- children, not tile children, so the alpha never reaches
+    -- them; they stand while the tiles recede, by the study's
+    -- proposal. tile.highlight is not touched here — the
+    -- guide's marker is RenderTree's to show, and it keeps
+    -- working during a search, on a matching tile and a
+    -- dimmed one alike.
     local q = self.searchText
-    if q and q ~= "" and entry and entry.name
-        and entry.name:lower():find(q, 1, true) then
-        tile.highlight:Show()
+    local match = false
+    if q and q ~= "" and entry and entry.name then
+        match = entry.name:lower():find(q, 1, true) ~= nil
+    end
+    if match then
+        tile:SetAlpha(1)
+        tile.searchBadge:Show()
+        tile.searchPulse:Show()
+        if not tile.searchPulseGroup:IsPlaying() then
+            tile.searchPulseGroup:Play()
+        end
+    else
+        tile:SetAlpha((q and q ~= "") and 0.35 or 1)
+        tile.searchBadge:Hide()
+        tile.searchPulse:Hide()
+        tile.searchPulseGroup:Stop()
     end
 end
 
@@ -1498,6 +1608,16 @@ function UI.RefreshBand(kind)
     local a, b = page.left, page.right
     page.bandLeftTitle:SetText(BandPanelName(a, "Left panel") .. " — Summary")
     page.bandRightTitle:SetText(BandPanelName(b, "Right panel") .. " — Summary")
+    -- The middle columns' captions derive the same way, at the
+    -- same moment (1.0.21): each names the panel its column
+    -- works, from what that panel holds now, the arrow
+    -- pointing at its panel.
+    if page.colLeftCaption then
+        page.colLeftCaption:SetText("◂ " .. BandPanelName(a, "Left panel"))
+    end
+    if page.colRightCaption then
+        page.colRightCaption:SetText(BandPanelName(b, "Right panel") .. " ▸")
+    end
     local rows
     -- b.catalog joins the not-ready condition in 1.0.19: a
     -- panel can hold a build with no catalogue (the post-abort
@@ -1822,11 +1942,36 @@ local function BuildGuideBar(page, kind, withLevel)
     -- small gap, less the bar's own offset — one source of
     -- truth, so the two can never drift apart. The sentence
     -- wraps inside that width; its words never change.
+    -- 1.0.21 (FIX-1021-DESKCHECK): the 1.0.18 build read that
+    -- anchor from a .points field on the search box — a field
+    -- nobody sets, not the client and not this addon; only the test
+    -- bench's stub records anchors into a .points field, so
+    -- the bench computed the reserved width and the live
+    -- client never did: the read was nil, the guard failed
+    -- soft, and the sentence kept the pre-fix full width —
+    -- the fix was inert from the day it shipped, and
+    -- Thaxtin's eyes caught its tail inside the search box on
+    -- 1.0.20. The anchor now comes through the client's own
+    -- route, GetPoint — the call this file already uses for
+    -- the window's centre anchor in SetBandExpanded. The box
+    -- is created and anchored in BuildPanelPage before this
+    -- runs, so GetPoint cannot return nil here by
+    -- construction; if the fallback ever does fire, it notes
+    -- itself in the lean test log instead of failing silent —
+    -- the class this fault belongs to is "silent fail-soft on
+    -- a missing input", and a note converts any future member
+    -- from invisible to reported.
     local sentenceW = PAGE_W - 40
-    local sbPoint = page.searchBox and page.searchBox.points
-        and page.searchBox.points[1]
-    if sbPoint and sbPoint.x then
-        sentenceW = sbPoint.x - 8 - 10
+    local sbX
+    if page.searchBox then
+        local _, _, _, xOfs = page.searchBox:GetPoint(1)
+        sbX = xOfs
+    end
+    if sbX then
+        sentenceW = sbX - 8 - 10
+    else
+        Note("guide-sentence",
+            "search box anchor unreadable; guide sentence kept full width")
     end
     page.guideText:SetWidth(sentenceW)
     page.guideText:SetWordWrap(true)
@@ -1922,8 +2067,39 @@ local function BuildPanelPage(kind, withLevel)
     page.searchBox = eb
 
     BuildGuideBar(page, kind, withLevel)
-    page.left = Panel.new(pageFrame, kind, "left", 10, -76)
-    page.right = Panel.new(pageFrame, kind, "right", PAGE_W - PANEL_W - 10, -76)
+    -- The middle strip's two button columns (1.0.21 —
+    -- Treatment B, Thaxtin's pick on the mock: the strip
+    -- between the panels looked bare and each panel's top was
+    -- crowded, so ALL the panels' buttons move to the middle,
+    -- and the freed height shifts the layout up — the shift
+    -- itself is in the geometry constants at the head of this
+    -- file). The strip is page x 622..742 (120 wide — the
+    -- panels are sized around the widest tree, so the columns
+    -- fit the strip, never the other way round; PANEL_W does
+    -- not move). Each column is 54 wide: the left at page x
+    -- 625, the right at page x 685 — 3px clear of each panel,
+    -- a 6px gutter between the columns — and its top sits at
+    -- page y -76, level with the panel tops. The left column
+    -- works the left panel, the right column the right; each
+    -- stands adjacent to its own panel. The columns are built
+    -- BEFORE the panels: Panel.new parents its five buttons
+    -- to the panel's column. A caption at each column's top
+    -- names the panel it works, with the arrow pointing at
+    -- that panel — RefreshBand derives the name from what the
+    -- panel holds at render time (the band headings' own
+    -- derivation), so the caption never names a build the
+    -- panel no longer holds. Landmark gold, as a heading.
+    page.leftColumn = MakeFrame(pageFrame, 54, PANEL_H, 625, -76)
+    page.rightColumn = MakeFrame(pageFrame, 54, PANEL_H, 685, -76)
+    page.colLeftCaption = MakeLabel(page.leftColumn, "", 0, 0,
+        "GameFontNormalSmall", true)
+    page.colRightCaption = MakeLabel(page.rightColumn, "", 0, 0,
+        "GameFontNormalSmall", true)
+    page.left = Panel.new(pageFrame, kind, "left", 10, -76, page.leftColumn)
+    page.right = Panel.new(pageFrame, kind, "right",
+        PAGE_W - PANEL_W - 10, -76, page.rightColumn)
+    page.colLeftCaption:SetText("◂ " .. BandPanelName(page.left, "Left panel"))
+    page.colRightCaption:SetText(BandPanelName(page.right, "Right panel") .. " ▸")
 
     -- The summary band (1.0.17): heading row + the three-column
     -- scroll band under the panels. The column headings are
@@ -2136,6 +2312,25 @@ function UI.Build()
     })
     f:Hide()
     UI.frame = f
+
+    -- The inner sheet (1.0.21 — SOP §2's construction verbatim,
+    -- IDLE.lua / IRS Options.lua): a colour texture
+    -- (0.04, 0.04, 0.05, 0.97) on BACKGROUND, inset 18 on every
+    -- side. ITCH has carried no sheet anywhere until this
+    -- build; adding it at the SOP's own value is conformity,
+    -- and it darkens every zone the sheet underlies — the
+    -- band's ground included (the band gains no backdrop of
+    -- its own). The window frame's own backdrop above is NOT
+    -- touched: the sheet darkens the interior inside it. The
+    -- panels' own grounds went flat, dark and opaque in the
+    -- same build (Panel.new) — Thaxtin's "just dark not
+    -- transparent", with the family gold on the tree boxes'
+    -- edges.
+    local sheet = f:CreateTexture(nil, "BACKGROUND")
+    sheet:SetPoint("TOPLEFT", 18, -18)
+    sheet:SetPoint("BOTTOMRIGHT", -18, 18)
+    sheet:SetColorTexture(0.04, 0.04, 0.05, 0.97)
+    UI.sheet = sheet
 
     -- Panel watermark (family carve-out, 2026-12-19): the ghosted
     -- IdealMark at the settled parameters, construction copied from

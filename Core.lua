@@ -66,6 +66,15 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.21",
+        lines = {
+            "The guide sentence no longer runs into the search box. On the Legacy page a long guide sentence used to run right through the search box; it now wraps inside its own space, clear of the box, and nothing is hidden.",
+            "Search lights up the way the game's own talent window does. Type in the search box and the talents that match wear the game's magnifier badge, gently pulsing, while the rest fade back; clear the box and everything returns to full brightness.",
+            "All the panel buttons moved to the middle. Live, Copy, Clear, Undo and More now stand in two columns in the strip between the panels — the left column works the left panel, the right column the right — and the layout shifted up into the freed room: the trees start higher, and the summary below reads more lines at a glance.",
+            "The panels are dark and solid now, with gold edges. Nothing of the world behind the window ghosts through them any more, and each tree box wears a hairline of the family's gold.",
+        },
+    },
+    {
         version = "1.0.20",
         lines = {
             "The window can no longer grow past your screen. Pressing Expand on a 1080-tall screen used to push the window's bottom — footer, minimap tick and the Collapse button — off the screen entirely; the window now never stands taller than the screen allows, in either state, and Collapse still returns it to exactly its standing size.",
