@@ -8,9 +8,12 @@
 --
 -- Layout discipline (the 0.2.0 lesson, kept): the tree zone and the
 -- summary band are separate frames in separate zones — the summary can
--- never render under the tree. The band's Expand grows the band over
--- the tree zone on purpose, with the trees hidden (never rescaled)
--- and a Collapse button shown.
+-- never render under the tree. The band's Expand REFLOWS the window
+-- (1.0.18, Thaxtin's live pass on 1.0.17: the overlay read as "trees
+-- into text"): expanding grows the window taller and gives the band
+-- the added height, the tree zone keeps its rect exactly, and
+-- collapsing restores the standing geometry whole. Nothing is ever
+-- hidden or covered to make room.
 
 local _, ITCH = ...
 local Model = ITCH.Model
@@ -29,29 +32,38 @@ local function Note(kind, detail)
     if L then L.Note(kind, detail) end
 end
 
-local WIN_W, WIN_H = 1380, 790
-local PANEL_W, PANEL_H = 612, 452
+local WIN_W, WIN_H = 1380, 870
+local PANEL_W, PANEL_H = 612, 500
 -- Page frames anchor at the SOP content anchor TOPLEFT (8, -100)
 -- under the banner plate (1.0.9). The redesign's geometry
 -- (1.0.17): the window is sized around the trees — tiles are one
--- fixed size (40px, below at RenderTree) on a 48px pitch, and the
--- tree zone fits the widest tree the catalogue holds: Legacy's
--- twelve columns across its three trees (12 x 48 + 2 x 10 group
--- gaps = 596 = the panel's inner width exactly). The panels are
--- 612 wide with a 120px middle column between them, which the
--- summary band's GAIN / LOSS column sits under. Panel height 452
--- clears the SOP §14 floor (450) the desk owed since 2026-12-19.
--- Zones, top to bottom: guide row, panels, band heading, band —
--- and everything still ends clear of the footer.
+-- fixed size (40px, below at RenderTree), each tree drawn in its
+-- own true proportions by scaling the catalogue's real posX/posY
+-- into its slot (1.0.18), and the tree zone fits the widest tree
+-- the catalogue holds: Legacy's twelve columns across its three
+-- trees (12 x 48 + 2 x 10 group gaps = 596 = the panel's inner
+-- width exactly). The panels are 612 wide with a 120px middle
+-- column between them, which the summary band's GAIN / LOSS
+-- column sits centred under. Panel height clears the SOP §14
+-- floor (450).
+-- 1.0.18 (the fix round, Thaxtin's live pass on 1.0.17): the
+-- window stands taller — 790 -> 870, the +80 dealt out as +48 to
+-- the panels and +32 to the band — so the collapsed band reads
+-- 6-8 lines instead of 4-6. Zones, top to bottom: guide row,
+-- panels, band heading, band — and everything still ends clear
+-- of the footer.
 local PAGE_W, PAGE_H = WIN_W - 16, WIN_H - 100
-local TREE_Y, TREE_H = 70, 352        -- panel-relative
-local STATUS_Y = 430
+local TREE_Y, TREE_H = 70, 400        -- panel-relative
+local STATUS_Y = 476
 -- The summary band (page-relative): heading row, then the band
--- frame. Its bottom edge (554 + 108 = 662) clears the page's
--- footer zone (PAGE_H - 28 = 662) exactly, the S20 margin.
-local BANDHEAD_Y = 534
-local BAND_Y, BAND_H = 554, 108
-local BAND_MID_X = 630                -- page-relative middle column
+-- frame. Its bottom edge (602 + 140 = 742) clears the page's
+-- footer zone (PAGE_H - 28 = 742) exactly, the S20 margin.
+-- Expand grows the window (and the band with it) by a further
+-- BAND_EXPAND_GROWTH, to the 516-tall band 1.0.17 already used —
+-- only its source changed, from overlay to window growth.
+local BANDHEAD_Y = 582
+local BAND_Y, BAND_H = 602, 140
+local BAND_EXPAND_GROWTH = 376
 
 -- Text tiers (family SOP §10, 1.0.9): landmark gold for headings
 -- and names, body cream for everything a player reads. A label
@@ -77,6 +89,7 @@ UI.WIN_W, UI.WIN_H = WIN_W, WIN_H
 UI.PANEL_W, UI.PANEL_H = PANEL_W, PANEL_H
 UI.TREE_Y, UI.TREE_H = TREE_Y, TREE_H
 UI.BAND_Y, UI.BAND_H = BAND_Y, BAND_H
+UI.BAND_EXPAND_GROWTH = BAND_EXPAND_GROWTH
 
 -- ---------------------------------------------------------------------------
 -- Small builders. All anchoring is TOPLEFT->TOPLEFT with explicit sizes
@@ -573,27 +586,42 @@ function Panel:RenderTree()
         greyed = Guide.GreyedAtLevel(catalog, build, level)
     end
 
-    -- Lay out groups side by side; rows/cols from unique posY/posX.
-    local colIndex, rowIndex = {}, {}
-    local groupCols, maxRows, totalCols = {}, 0, 0
+    -- Lay out groups side by side in their slots (1.0.18 — the
+    -- trees are drawn in the game's own shape, Thaxtin's live
+    -- pass on 1.0.17: "something isn't right with those tree
+    -- structures"). 1.0.17 mapped the sorted unique posX/posY
+    -- values to sequential indices and placed tiles on a uniform
+    -- grid — the game's uneven spacing and per-tree offsets were
+    -- discarded at the mapping, so every tree came out a tidy
+    -- grid that doesn't read like the game's. Now each tree's
+    -- REAL positions are scaled into its slot: horizontally,
+    -- the group's own posX range maps linearly across its slot
+    -- (groups stand side by side, so x is per-group); vertically,
+    -- posY maps on the CATALOGUE's shared frame — the game's
+    -- trees share one row grid, so a tree that starts lower in
+    -- the game starts lower here, and its offsets survive.
+    -- Uneven gaps stay uneven, in the same proportions.
+    local groupCols, groupMinX, groupMaxX = {}, {}, {}
+    local catMinY, catMaxY = nil, nil
     for gi, group in ipairs(catalog.groups) do
-        local xs, ys = {}, {}
-        local seenX, seenY = {}, {}
+        local seenX = {}
+        local nCols = 0
         for _, nodeID in ipairs(catalog.nodeOrder) do
             local node = catalog.nodes[nodeID]
             if node.groupIndex == gi then
-                if not seenX[node.posX] then seenX[node.posX] = true xs[#xs + 1] = node.posX end
-                if not seenY[node.posY] then seenY[node.posY] = true ys[#ys + 1] = node.posY end
+                if not seenX[node.posX] then
+                    seenX[node.posX] = true
+                    nCols = nCols + 1
+                end
+                if not groupMinX[gi] or node.posX < groupMinX[gi] then groupMinX[gi] = node.posX end
+                if not groupMaxX[gi] or node.posX > groupMaxX[gi] then groupMaxX[gi] = node.posX end
+                if not catMinY or node.posY < catMinY then catMinY = node.posY end
+                if not catMaxY or node.posY > catMaxY then catMaxY = node.posY end
             end
         end
-        table.sort(xs) table.sort(ys)
-        colIndex[gi], rowIndex[gi] = {}, {}
-        for i, v in ipairs(xs) do colIndex[gi][v] = i - 1 end
-        for i, v in ipairs(ys) do rowIndex[gi][v] = i - 1 end
-        groupCols[gi] = #xs
-        totalCols = totalCols + #xs
-        if #ys > maxRows then maxRows = #ys end
+        groupCols[gi] = nCols
     end
+    catMinY, catMaxY = catMinY or 0, catMaxY or 0
 
     -- Fixed tiles (1.0.17 — the redesign reverses 1.0.12's
     -- fit-scaling, which was a cleanup fix for a slab layout).
@@ -603,10 +631,12 @@ function Panel:RenderTree()
     -- instead (see the constants at the head of this file: the
     -- tree zone fits the widest catalogue shape, Legacy's twelve
     -- columns, exactly, and the tallest, Warlock's seven rows).
-    -- Tiles centre in their 48px cells, and every tile lands
-    -- inside the region by construction on both real catalogue
-    -- shapes; the suite asserts exactly that, widest trees
-    -- included — the S23 discipline carried to the new geometry.
+    -- What scales in 1.0.18 is the PLACEMENT, never the tile:
+    -- node centres land inside their zone with a half-tile
+    -- margin, and every tile lands inside the region by
+    -- construction on both real catalogue shapes; the suite
+    -- asserts exactly that, widest trees included — the S23
+    -- discipline carried to the scaled geometry.
     local cellW, cellH = CELL_W, CELL_H
     local tileSize = 40
     self.cellW, self.cellH, self.tileSize = cellW, cellH, tileSize
@@ -616,6 +646,34 @@ function Panel:RenderTree()
     for gi in ipairs(catalog.groups) do
         groupX[gi] = x
         x = x + (groupCols[gi] or 0) * cellW + 10
+    end
+
+    -- The placement itself: a node's centre in region
+    -- coordinates (y down from the region's top). The vertical
+    -- zone starts below the group labels (16) and runs to the
+    -- region's bottom edge.
+    local zoneTop, zoneH = 16, TREE_H - 16
+    local rangeY = catMaxY - catMinY
+    local function NodeCentre(node)
+        local gi = node.groupIndex
+        local zoneX = groupX[gi] or 0
+        local zoneW = (groupCols[gi] or 0) * cellW
+        local rangeX = (groupMaxX[gi] or 0) - (groupMinX[gi] or 0)
+        local cx
+        if rangeX > 0 then
+            cx = zoneX + tileSize / 2
+                + (node.posX - groupMinX[gi]) * (zoneW - tileSize) / rangeX
+        else
+            cx = zoneX + zoneW / 2
+        end
+        local cy
+        if rangeY > 0 then
+            cy = zoneTop + tileSize / 2
+                + (node.posY - catMinY) * (zoneH - tileSize) / rangeY
+        else
+            cy = zoneTop + zoneH / 2
+        end
+        return cx, cy
     end
 
     self.groupLabels = self.groupLabels or {}
@@ -634,11 +692,9 @@ function Panel:RenderTree()
     local tileCenter = {}
     for _, nodeID in ipairs(catalog.nodeOrder) do
         local node = catalog.nodes[nodeID]
-        local gi = node.groupIndex
-        local tx = groupX[gi] + (colIndex[gi][node.posX] or 0) * cellW
-            + math.floor((cellW - tileSize) / 2)
-        local ty = -16 - (rowIndex[gi][node.posY] or 0) * cellH
-            - math.floor((cellH - tileSize) / 2)
+        local ncx, ncy = NodeCentre(node)
+        local tx = math.floor(ncx - tileSize / 2 + 0.5)
+        local ty = -math.floor(ncy - tileSize / 2 + 0.5)
         local tile = CreateFrame("Button", nil, region)
         tile:SetSize(tileSize, tileSize)
         tile:SetPoint("TOPLEFT", region, "TOPLEFT", tx, ty)
@@ -685,16 +741,21 @@ function Panel:RenderTree()
     -- edge in the catalogue — the edges the Adapter already
     -- reads with every node, stored on the parent pointing at
     -- the child in the probe-settled shape; no new game reads,
-    -- no new data. The lines ride the region's BACKGROUND
-    -- layer, under the tiles. A path the build has spent points
-    -- along — parent and child both held — draws brighter than
-    -- an unspent path (the mock's item 11).
+    -- no new data. The lines ride the region's LOW layer, under
+    -- the tiles. A path the build has spent points along —
+    -- parent and child both held — draws brighter than an
+    -- unspent path (the mock's item 11). 1.0.18 makes them read
+    -- at a glance (Thaxtin's live pass: the 2px lines on the
+    -- BACKGROUND layer at 0.6 alpha were a squint): 3px thick,
+    -- one layer up, spent paths fully opaque, unspent paths
+    -- brightened. Endpoints are the scaled tile centres, as the
+    -- tiles are placed above.
     for _, nodeID in ipairs(catalog.nodeOrder) do
         local node = catalog.nodes[nodeID]
         for _, edge in ipairs(node.edges) do
             local a, b = tileCenter[nodeID], tileCenter[edge.target]
             if a and b then
-                local tex = region:CreateTexture(nil, "BACKGROUND")
+                local tex = region:CreateTexture(nil, "LOW")
                 local dx, dy = b.x - a.x, b.y - a.y
                 local len = math.sqrt(dx * dx + dy * dy)
                 tex:SetTexture("Interface\\Buttons\\WHITE8x8")
@@ -702,11 +763,11 @@ function Panel:RenderTree()
                 local childPick = build.nodes[edge.target]
                 if parentPick and (parentPick.rank or 0) > 0
                     and childPick and (childPick.rank or 0) > 0 then
-                    tex:SetVertexColor(0.85, 0.74, 0.38, 0.95)
+                    tex:SetVertexColor(0.85, 0.74, 0.38, 1.0)
                 else
-                    tex:SetVertexColor(0.45, 0.43, 0.36, 0.6)
+                    tex:SetVertexColor(0.58, 0.55, 0.46, 0.85)
                 end
-                tex:SetSize(len, 2)
+                tex:SetSize(len, 3)
                 tex:SetPoint("CENTER", region, "TOPLEFT", (a.x + b.x) / 2, -(a.y + b.y) / 2)
                 if tex.SetRotation then
                     tex:SetRotation(math.atan2(dy, dx))
@@ -1307,14 +1368,29 @@ end
 -- derivation (name the panels from what they hold at render
 -- time, never assume) lives on in the band's column headings.
 -- ---------------------------------------------------------------------------
--- Column geometry inside the band's scroll child (child x = 0
--- is the left panel's left edge; the middle column sits in the
--- 120px between the panels).
+-- Column geometry inside the band's scroll child. The scroll
+-- frame spans the panels' own span (page x 10..1354), so child
+-- x = 0 is the left panel's left edge and the right panel ends
+-- at child 1344. 1.0.18 (Thaxtin's live pass on 1.0.17 — the
+-- figures grouped with the left summary, and the band's text
+-- hugged the border): two corrections, both by construction.
+-- The 18px scrollbar reserve comes off the band AS A WHOLE —
+-- 9px inside each outer edge — where 1.0.17 took it out of the
+-- right cell alone and left the band's centre ~9px left of the
+-- panels' centre; and both summary cells carry the same 10px
+-- inset every panel text carries (title, buttons, status all
+-- sit at panel x 10), where the band's text started flush with
+-- the border. What falls out: the left cell spans 10..612, the
+-- right cell 732..1334 — each 602 wide, each exactly its
+-- panel's width minus the one inset — and the middle cell
+-- (620..724) centres at 672, the exact midpoint of the gap
+-- between the panels (612..732 in child coordinates).
 local BAND_COLS = {
-    left = { x = 0, w = 612 },
+    left = { x = 10, w = 602 },
     mid = { x = 620, w = 104 },
-    right = { x = 732, w = 594 },
+    right = { x = 732, w = 602 },
 }
+local BAND_CONTENT_W = PAGE_W - 20
 local DELTA_COLOURS = { gain = DELTA_GAIN, loss = DELTA_LOSS, change = DELTA_CHANGE }
 
 local function BandPanelName(panel, fallback)
@@ -1385,7 +1461,7 @@ function UI.RefreshBand(kind)
         end
         rf.frame:ClearAllPoints()
         rf.frame:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
-        rf.frame:SetSize(PAGE_W - 38, 14)
+        rf.frame:SetSize(BAND_CONTENT_W, 14)
         rf.frame:Show()
         if row.message then
             rf.leftText:SetText(row.message)
@@ -1417,11 +1493,11 @@ function UI.RefreshBand(kind)
         end
         local h = math.max(rf.leftText:GetStringHeight() or 12,
             rf.rightText:GetStringHeight() or 12, 14)
-        rf.frame:SetSize(PAGE_W - 38, h)
+        rf.frame:SetSize(BAND_CONTENT_W, h)
         y = y + h + 2
     end
     for i = #rows + 1, #page.bandRows do page.bandRows[i].frame:Hide() end
-    content:SetSize(PAGE_W - 38, math.max(y, page.bandBox.h))
+    content:SetSize(BAND_CONTENT_W, math.max(y, page.bandBox.h))
     if page.bandBox.scroll.UpdateScrollChildRect then
         page.bandBox.scroll:UpdateScrollChildRect()
     end
@@ -1430,25 +1506,58 @@ end
 
 -- Expand (L16, kept on the band by HQ's ruling on the brief):
 -- the band grows taller and shows more lines; the tiles never
--- rescale — the tree regions hide while the band covers the
--- tree zone, and Collapse restores both.
+-- rescale. 1.0.18 makes it a REFLOW, not an overlay (Thaxtin's
+-- live pass on 1.0.17: the old build hid both tree regions and
+-- re-anchored the band over the panel boxes — "trees into
+-- text"). Expanding grows the WINDOW by BAND_EXPAND_GROWTH and
+-- gives the band the same growth: the band's top edge stays
+-- where it was, its bottom edge moves down with the window to
+-- the footer reserve line, and the tree zone is not touched —
+-- both panels keep their rects, both tree regions stay shown.
+-- The footer is bottom-anchored and follows on its own; the
+-- minimap tick, top-anchored from a height computed at build,
+-- is re-anchored to the same distance above the new bottom.
+-- Collapsing restores the standing geometry exactly.
 function UI.SetBandExpanded(page, on)
     if not page or not page.bandBox then return end
     page.expanded = on and true or false
     local scroll = page.bandBox.scroll
-    scroll:ClearAllPoints()
+    -- The window hangs from a CENTRE anchor: resizing it in
+    -- place would grow it around its centre and push the whole
+    -- window — trees included — up the screen by half the
+    -- growth. The centre offset steps by half the height change
+    -- instead, so the window's top edge, and everything hung
+    -- from it, stays exactly where it was; only the bottom edge
+    -- travels. (After a drag the anchor is still CENTRE, with
+    -- the dragged offsets — GetPoint reads them as they stand.)
+    local targetH = page.expanded and (WIN_H + BAND_EXPAND_GROWTH) or WIN_H
+    local delta = targetH - UI.frame:GetHeight()
+    if delta ~= 0 then
+        local point, rel, relPoint, xOfs, yOfs = UI.frame:GetPoint(1)
+        UI.frame:SetSize(WIN_W, targetH)
+        if point == "CENTER" then
+            UI.frame:ClearAllPoints()
+            UI.frame:SetPoint(point, rel, relPoint, xOfs,
+                (yOfs or 0) - delta / 2)
+        end
+    end
     if page.expanded then
-        page.left.treeRegion:Hide()
-        page.right.treeRegion:Hide()
-        scroll:SetPoint("TOPLEFT", page.frame, "TOPLEFT", 10, -146)
-        scroll:SetSize(PAGE_W - 20, (BAND_Y + BAND_H) - 146)
+        scroll:SetSize(PAGE_W - 20, BAND_H + BAND_EXPAND_GROWTH)
         SetButtonText(page.expandBtn, "Collapse")
     else
-        page.left.treeRegion:Show()
-        page.right.treeRegion:Show()
-        scroll:SetPoint("TOPLEFT", page.frame, "TOPLEFT", 10, -BAND_Y)
         scroll:SetSize(PAGE_W - 20, BAND_H)
         SetButtonText(page.expandBtn, "Expand")
+    end
+    local winH = UI.frame:GetHeight()
+    if UI.minimapTick then
+        UI.minimapTick:ClearAllPoints()
+        UI.minimapTick:SetPoint("TOPLEFT", UI.frame, "TOPLEFT",
+            12, -(winH - 34))
+    end
+    if UI.minimapTickLabel then
+        UI.minimapTickLabel:ClearAllPoints()
+        UI.minimapTickLabel:SetPoint("TOPLEFT", UI.frame, "TOPLEFT",
+            38, -(winH - 30))
     end
     page.bandBox.h = scroll:GetHeight()
     UI.RefreshBand(page.kind)
@@ -1621,7 +1730,21 @@ local function BuildGuideBar(page, kind, withLevel)
     local bar = MakeFrame(page.frame, PAGE_W - 20, 66, 10, -4)
     page.guideBar = bar
     page.guideText = MakeLabel(bar, "", 0, 0, "GameFontNormal")
-    page.guideText:SetWidth(PAGE_W - 40)
+    -- The sentence's width reserves the search box (1.0.18,
+    -- Thaxtin's live pass on 1.0.17: a long guide sentence ran
+    -- the page's full width and disappeared under the search
+    -- box). The reservation is computed from the search box's
+    -- own anchor — its left edge in page coordinates, less a
+    -- small gap, less the bar's own offset — one source of
+    -- truth, so the two can never drift apart. The sentence
+    -- wraps inside that width; its words never change.
+    local sentenceW = PAGE_W - 40
+    local sbPoint = page.searchBox and page.searchBox.points
+        and page.searchBox.points[1]
+    if sbPoint and sbPoint.x then
+        sentenceW = sbPoint.x - 8 - 10
+    end
+    page.guideText:SetWidth(sentenceW)
     page.guideText:SetWordWrap(true)
 
     -- The guide row's two state buttons (1.0.17): Lock/Unlock by
@@ -1723,8 +1846,19 @@ local function BuildPanelPage(kind, withLevel)
     -- landmarks (gold, SOP §10); RefreshBand derives their text
     -- from what the panels hold at render time.
     page.bandLeftTitle = MakeLabel(pageFrame, "", 10, -BANDHEAD_Y, nil, true)
+    -- The GAIN / LOSS heading heads its column (1.0.18,
+    -- Thaxtin's live pass on 1.0.17: it sat at the window's
+    -- bottom, and expanded it was stranded hundreds of pixels
+    -- under the figures it names). It lives in the heading row
+    -- directly above the band — the band's top edge never
+    -- moves, in either state, so the heading never strands —
+    -- and it is centred on the middle column: the label spans
+    -- the column's own width (the scroll frame's offset plus
+    -- the column's place inside it) with its text centred.
     page.bandMidTitle = MakeLabel(pageFrame, "GAIN / LOSS",
-        BAND_MID_X, -BANDHEAD_Y, nil, true)
+        10 + BAND_COLS.mid.x, -BANDHEAD_Y, nil, true)
+    page.bandMidTitle:SetWidth(BAND_COLS.mid.w)
+    page.bandMidTitle:SetJustifyH("CENTER")
     page.bandRightTitle = MakeLabel(pageFrame, "",
         PAGE_W - PANEL_W - 10, -BANDHEAD_Y, nil, true)
     page.expandBtn = MakeButton(pageFrame, "Expand", 64,
@@ -1735,7 +1869,7 @@ local function BuildPanelPage(kind, withLevel)
     scroll:SetSize(PAGE_W - 20, BAND_H)
     scroll:SetPoint("TOPLEFT", pageFrame, "TOPLEFT", 10, -BAND_Y)
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(PAGE_W - 38, BAND_H)
+    content:SetSize(BAND_CONTENT_W, BAND_H)
     scroll:SetScrollChild(content)
     page.bandBox = { scroll = scroll, content = content, w = PAGE_W - 20, h = BAND_H }
     page.bandRows = {}
@@ -1980,7 +2114,14 @@ function UI.Build()
     close:SetScript("OnClick", function() UI.Hide() end)
 
     UI.tabButtons = {}
-    local tx = 16
+    -- The tab row is CENTRED in the panel (1.0.18 — Thaxtin's
+    -- ask, ruled by HQ as a dated ITCH-scoped amendment to SOP
+    -- §8: placement only; the house kit, the selection pair and
+    -- the inside-the-panel placement all stand). The row's total
+    -- width — three pitches plus the last tab — is centred on
+    -- the window's width; the row's y, height and pitch are
+    -- §8's, unchanged.
+    local tx = math.floor((WIN_W - ((#TAB_DEFS - 1) * TAB_PITCH + TAB_W)) / 2)
     for _, def in ipairs(TAB_DEFS) do
         local id = def.id
         local b = MakeTabButton(f, def.label, tx, -68, function() UI.ShowPage(id) end)
@@ -2006,7 +2147,8 @@ function UI.Build()
         if ITCH.Minimap then ITCH.Minimap.ApplyVisibility() end
     end)
     UI.minimapTick = tick
-    MakeLabel(f, "Show the minimap button", 38, -(WIN_H - 30), "GameFontNormalSmall")
+    UI.minimapTickLabel = MakeLabel(f, "Show the minimap button",
+        38, -(WIN_H - 30), "GameFontNormalSmall")
 
     -- Footer (family SOP §12, FINAL form — Thaxtin via HQ,
     -- 2026-12-19; landed 1.0.17): the credit, then the addon's

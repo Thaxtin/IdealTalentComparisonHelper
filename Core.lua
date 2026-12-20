@@ -66,6 +66,14 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.18",
+        lines = {
+            "The window stands taller, and the summary under the trees shows more of its lines at a glance. Pressing Expand grows the whole window taller still — the trees stay exactly where they were, fully visible, and the summary gets the new room below them. Collapse puts everything back the way it was.",
+            "The talent trees are drawn in the game's own shape — the same uneven spacing and proportions the game's talent window shows — and the lines connecting the talents are thicker and brighter, so a path you have spent points along reads at a glance.",
+            "The GAIN / LOSS heading sits at the top of its column now, centred over it, and its figures stand centred between the two summaries. The summary text lines up with the panels' own text instead of hugging the window's edge, a long guide sentence no longer runs underneath the search box, and the tabs at the top of the window are centred.",
+        },
+    },
+    {
         version = "1.0.17",
         lines = {
             "The window is rebuilt around the two things ITCH does that no other talent addon does: the plain-English summary of what a build does, and the gain and loss between two builds. The comparison now sits between the two summaries as its own column, showing the actual numbers — a talent that hits harder shows how much harder, line for line.",
