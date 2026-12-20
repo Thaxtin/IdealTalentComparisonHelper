@@ -250,7 +250,9 @@ end
 --   * lost — the line's effect as a loss (its numbers, signed -);
 --   * same — no figure (the band draws a faint dash).
 -- Where an effect is pure words with no number, the middle
--- carries a SHORT FORM OF THE WORDS (the first four words) — it
+-- carries a SHORT FORM OF THE WORDS — whole words under the
+-- column's character budget, closing with "…" when cut (1.0.20;
+-- before, the first four words regardless of length) — it
 -- never invents a number (L18). An uncatalogued line's figure is
 -- the honest "not yet catalogued". The keying is DiffLines'
 -- keying, unchanged — only the home and the figures are new.
@@ -288,14 +290,50 @@ local function FmtNum(v)
     return s
 end
 
+-- The middle column's character budget (1.0.20 — FIX-1020 §1b,
+-- Thaxtin's settlement via HQ). Every figure the band's middle
+-- column carries is produced under one budget, derived from the
+-- column itself: B = floor(column width / 7), the bench's
+-- per-character model. UI.lua owns the column and hands Summary
+-- the number (Summary.DeltaBudget, set at UI load); Summary has
+-- never heard of the column's geometry. Until UI sets it the
+-- producers run unbounded — no shipped path reaches that state,
+-- because UI.lua loads after Summary.lua and sets it at once.
+-- Lengths here are byte counts: the ellipsis is three bytes,
+-- and the bench's width model counts the same bytes.
+Summary.DeltaBudget = nil
+
+-- Join a figure's entries under the budget: entries are added
+-- whole, in order, while the entry AND the closing tail still
+-- fit. When entries are left off, the figure closes with
+-- ", +N more", N the count not shown — the figure states its
+-- own omission, and the full numbers stand on the row's own
+-- side line, in full. A number is never cut in half, and
+-- nothing is ever silently clipped (the 1.0.17 every-number
+-- reading, amended for over-budget lines by Thaxtin's ruling).
+local function BudgetJoin(parts)
+    local budget = Summary.DeltaBudget or math.huge
+    local full = table.concat(parts, ", ")
+    if #full <= budget then return full end
+    for k = #parts - 1, 1, -1 do
+        local candidate = table.concat(parts, ", ", 1, k)
+            .. ", +" .. (#parts - k) .. " more"
+        if #candidate <= budget then return candidate end
+    end
+    -- Even one entry plus its tail exceeds the budget (a budget
+    -- smaller than any real figure): show the one entry with its
+    -- tail anyway — the omission is still stated, never silent.
+    return parts[1] .. ", +" .. (#parts - 1) .. " more"
+end
+
 -- A line's numbers as a signed list: "+8%, +1.6 sec" (sign = 1)
--- or "-8%, -1.6 sec" (sign = -1).
+-- or "-8%, -1.6 sec" (sign = -1), under the budget above.
 local function SignedList(nums, sign)
     local parts = {}
     for _, n in ipairs(nums) do
         parts[#parts + 1] = (sign > 0 and "+" or "-") .. FmtNum(n.value) .. n.unit
     end
-    return table.concat(parts, ", ")
+    return BudgetJoin(parts)
 end
 
 -- The changed figure: position-by-position differences between
@@ -315,22 +353,32 @@ local function DeltaFromNumbers(numsA, numsB)
         end
     end
     if #parts == 0 then return nil end
-    return table.concat(parts, ", ")
+    return BudgetJoin(parts)
 end
 
--- A short form of a line's words: its first four words, with an
--- ellipsis when the line runs longer.
+-- A short form of a line's words, bound by the same budget
+-- (1.0.20): words are added whole while they fit — the closing
+-- ellipsis's bytes ride the budget too, whenever words remain
+-- after the one being added — and the form closes with "…"
+-- when the line runs longer. A word is never cut in half.
+-- (Before 1.0.20 this took the first four words regardless of
+-- their length: a word count, not a width, and the worst real
+-- form ran 32 bytes against a 14-character column.)
 local function WordShort(text)
+    local budget = Summary.DeltaBudget or math.huge
     local words = {}
-    for w in text:gmatch("%S+") do
-        words[#words + 1] = w
-        if #words == 4 then break end
+    for w in text:gmatch("%S+") do words[#words + 1] = w end
+    if #words == 0 then return "" end
+    local out = words[1]
+    for i = 2, #words do
+        local candidate = out .. " " .. words[i]
+        local tail = (i < #words) and 3 or 0  -- "…" is 3 bytes
+        if #candidate + tail > budget then
+            return out .. "…"
+        end
+        out = candidate
     end
-    local short = table.concat(words, " ")
-    if text:match("^%s*%S+%s+%S+%s+%S+%s+%S+%s+%S+") then
-        short = short .. "…"
-    end
-    return short
+    return out
 end
 Summary.WordShort = WordShort
 

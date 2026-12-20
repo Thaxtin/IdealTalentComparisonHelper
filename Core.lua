@@ -66,6 +66,13 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.20",
+        lines = {
+            "The window can no longer grow past your screen. Pressing Expand on a 1080-tall screen used to push the window's bottom — footer, minimap tick and the Collapse button — off the screen entirely; the window now never stands taller than the screen allows, in either state, and Collapse still returns it to exactly its standing size.",
+            "The GAIN / LOSS column is wider, and every figure in it stays on its own line. A figure too long for the column now ends by saying how many more numbers there are — never cut off mid-number, never spilled over the row below — and the full numbers still stand on the summary line beside it, in full.",
+        },
+    },
+    {
         version = "1.0.19",
         lines = {
             "Both talent trees draw whole again. A fault in the lines drawn between the talents stopped the window mid-draw, so the second panel's tree and the summary under the panels never appeared. The lines are drawn the way the game allows now, and the window finishes its draw every time — both trees, their connections, and the summary below.",

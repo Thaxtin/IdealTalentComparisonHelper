@@ -58,12 +58,51 @@ local STATUS_Y = 476
 -- The summary band (page-relative): heading row, then the band
 -- frame. Its bottom edge (602 + 140 = 742) clears the page's
 -- footer zone (PAGE_H - 28 = 742) exactly, the S20 margin.
--- Expand grows the window (and the band with it) by a further
--- BAND_EXPAND_GROWTH, to the 516-tall band 1.0.17 already used —
--- only its source changed, from overlay to window growth.
+-- Expand asks for a further BAND_EXPAND_GROWTH of window (and
+-- the band with it) — a request the screen rule below grants
+-- in part, not an entitlement (1.0.20).
 local BANDHEAD_Y = 582
 local BAND_Y, BAND_H = 602, 140
 local BAND_EXPAND_GROWTH = 376
+
+-- The screen rule (1.0.20 — a standing rule of the window's
+-- geometry, FIX-1020 §1a; Thaxtin's live pass on 1.0.19 found
+-- the 1.0.18 expanded height — a raw WIN_H + BAND_EXPAND_GROWTH
+-- = 1246 — running 271px off the bottom of his 1080 screen,
+-- footer, minimap tick and Collapse button with it: no sizing
+-- path had ever asked how tall the screen is):
+--
+--   The window never exceeds the screen, in any state. Its
+--   height is the smaller of what the state asks for and the
+--   screen's height less a margin of 40, read live at the
+--   moment of sizing through UIParent:GetHeight() — the route
+--   Forever Talent Manager ships — never cached, so a changed
+--   display is honoured on the next sizing. The band is the
+--   window's only elastic zone: its height is the window's
+--   height less the fixed stack (WIN_H - BAND_H = 730) in
+--   every state, and it never goes below 28 (two rows) — if
+--   the screen is so short the cap would take the band under
+--   28, the margin yields first and the window takes the
+--   fixed stack plus 28. One sizing path serves both call
+--   sites (the initial build and SetBandExpanded); desired
+--   heights are unchanged (870 standing, +376 expanded as a
+--   request). On a 1080 screen: standing 870, band 140 —
+--   exactly as before; expanded 1040, band 310. On an
+--   800-tall screen: 760 and 30 in both states.
+local SCREEN_MARGIN = 40
+local BAND_MIN_H = 28
+local FIXED_STACK = WIN_H - BAND_H
+local function SizedWindowHeight(desired)
+    local screenH = UIParent and UIParent:GetHeight()
+    local h = desired
+    if screenH and screenH > 0 then
+        h = math.min(h, screenH - SCREEN_MARGIN)
+    end
+    if h < FIXED_STACK + BAND_MIN_H then
+        h = FIXED_STACK + BAND_MIN_H
+    end
+    return h
+end
 
 -- Text tiers (family SOP §10, 1.0.9): landmark gold for headings
 -- and names, body cream for everything a player reads. A label
@@ -1398,16 +1437,31 @@ end
 -- panels' centre; and both summary cells carry the same 10px
 -- inset every panel text carries (title, buttons, status all
 -- sit at panel x 10), where the band's text started flush with
--- the border. What falls out: the left cell spans 10..612, the
--- right cell 732..1334 — each 602 wide, each exactly its
--- panel's width minus the one inset — and the middle cell
--- (620..724) centres at 672, the exact midpoint of the gap
--- between the panels (612..732 in child coordinates).
+-- the border.
+-- 1.0.20 (FIX-1020 §1b): the middle column widens from 104 to
+-- 200 — it had been fitted to the gap between the panels and
+-- never to its text, and its figures wrapped over the next
+-- row (the middle cell wrapped like the side cells while the
+-- row-height formula never counted it). The cost is 48px from
+-- each side cell (602 -> 554); side lines wrap a little sooner,
+-- a cost the layout already absorbs because side rows grow for
+-- wrapped lines. What does NOT move: the middle cell
+-- (572..772) still centres at 672, the exact midpoint of the
+-- gap between the panels (612..732 in child coordinates), and
+-- the 8px gutters between the cells. The left cell spans
+-- 10..564, the right 780..1334 — the band's outer edges are
+-- where they always were.
 local BAND_COLS = {
-    left = { x = 10, w = 602 },
-    mid = { x = 620, w = 104 },
-    right = { x = 732, w = 602 },
+    left = { x = 10, w = 554 },
+    mid = { x = 572, w = 200 },
+    right = { x = 780, w = 554 },
 }
+UI.BAND_COLS = BAND_COLS
+-- The producer's budget rides this column: floor(mid width / 7)
+-- = 28 characters, the bench's per-character model. Summary has
+-- never heard of BAND_COLS — UI owns the width and hands
+-- Summary the number (FIX-1020 §1b).
+Summary.DeltaBudget = math.floor(BAND_COLS.mid.w / 7)
 local BAND_CONTENT_W = PAGE_W - 20
 local DELTA_COLOURS = { gain = DELTA_GAIN, loss = DELTA_LOSS, change = DELTA_CHANGE }
 
@@ -1468,18 +1522,24 @@ function UI.RefreshBand(kind)
         local rf = page.bandRows[i]
         if not rf then
             rf = { frame = CreateFrame("Frame", nil, content) }
-            local function cell(col, justify)
+            local function cell(col, justify, wrap)
                 local fs = rf.frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                 fs:SetPoint("TOPLEFT", rf.frame, "TOPLEFT", col.x, 0)
                 fs:SetWidth(col.w)
                 fs:SetJustifyH(justify)
-                fs:SetWordWrap(true)
+                fs:SetWordWrap(wrap)
                 fs:SetTextColor(CREAM[1], CREAM[2], CREAM[3])
                 return fs
             end
-            rf.leftText = cell(BAND_COLS.left, "LEFT")
-            rf.midText = cell(BAND_COLS.mid, "CENTER")
-            rf.rightText = cell(BAND_COLS.right, "LEFT")
+            -- The middle cell never wraps (1.0.20, FIX-1020 §1b):
+            -- its figure is one line by construction — produced
+            -- under the column's budget — so its height can no
+            -- longer exceed the row the side cells set. The side
+            -- cells keep wrapping; the row-height formula below
+            -- counts them, as it always has.
+            rf.leftText = cell(BAND_COLS.left, "LEFT", true)
+            rf.midText = cell(BAND_COLS.mid, "CENTER", false)
+            rf.rightText = cell(BAND_COLS.right, "LEFT", true)
             page.bandRows[i] = rf
         end
         rf.frame:ClearAllPoints()
@@ -1532,15 +1592,20 @@ end
 -- rescale. 1.0.18 makes it a REFLOW, not an overlay (Thaxtin's
 -- live pass on 1.0.17: the old build hid both tree regions and
 -- re-anchored the band over the panel boxes — "trees into
--- text"). Expanding grows the WINDOW by BAND_EXPAND_GROWTH and
--- gives the band the same growth: the band's top edge stays
--- where it was, its bottom edge moves down with the window to
--- the footer reserve line, and the tree zone is not touched —
--- both panels keep their rects, both tree regions stay shown.
--- The footer is bottom-anchored and follows on its own; the
--- minimap tick, top-anchored from a height computed at build,
--- is re-anchored to the same distance above the new bottom.
--- Collapsing restores the standing geometry exactly.
+-- text"). Expanding grows the WINDOW and gives the band the
+-- room: the band's top edge stays where it was, its bottom edge
+-- moves down with the window to the footer reserve line, and
+-- the tree zone is not touched — both panels keep their rects,
+-- both tree regions stay shown. The footer is bottom-anchored
+-- and follows on its own; the minimap tick, top-anchored from
+-- a height computed at build, is re-anchored to the same
+-- distance above the new bottom. Collapsing restores the
+-- standing geometry exactly.
+-- 1.0.20: the growth runs through the screen rule (above) —
+-- the desired height is a request, the rule decides how much
+-- of it the screen grants, and the band takes the window's
+-- height less the fixed stack in BOTH states, so the band is
+-- a pure consequence of the window the rule allowed.
 function UI.SetBandExpanded(page, on)
     if not page or not page.bandBox then return end
     page.expanded = on and true or false
@@ -1553,7 +1618,8 @@ function UI.SetBandExpanded(page, on)
     -- from it, stays exactly where it was; only the bottom edge
     -- travels. (After a drag the anchor is still CENTRE, with
     -- the dragged offsets — GetPoint reads them as they stand.)
-    local targetH = page.expanded and (WIN_H + BAND_EXPAND_GROWTH) or WIN_H
+    local desired = page.expanded and (WIN_H + BAND_EXPAND_GROWTH) or WIN_H
+    local targetH = SizedWindowHeight(desired)
     local delta = targetH - UI.frame:GetHeight()
     if delta ~= 0 then
         local point, rel, relPoint, xOfs, yOfs = UI.frame:GetPoint(1)
@@ -1564,13 +1630,8 @@ function UI.SetBandExpanded(page, on)
                 (yOfs or 0) - delta / 2)
         end
     end
-    if page.expanded then
-        scroll:SetSize(PAGE_W - 20, BAND_H + BAND_EXPAND_GROWTH)
-        SetButtonText(page.expandBtn, "Collapse")
-    else
-        scroll:SetSize(PAGE_W - 20, BAND_H)
-        SetButtonText(page.expandBtn, "Expand")
-    end
+    scroll:SetSize(PAGE_W - 20, targetH - FIXED_STACK)
+    SetButtonText(page.expandBtn, page.expanded and "Collapse" or "Expand")
     local winH = UI.frame:GetHeight()
     if UI.minimapTick then
         UI.minimapTick:ClearAllPoints()
@@ -1888,13 +1949,19 @@ local function BuildPanelPage(kind, withLevel)
         PAGE_W - 74, -BANDHEAD_Y - 2, function()
             UI.SetBandExpanded(page, not page.expanded)
         end, "Grow the summary band taller, to read more lines at once. The trees keep their size.")
+    -- The band's first height comes off the window the screen
+    -- rule actually granted (the frame is sized before the
+    -- pages are built): window height less the fixed stack,
+    -- the same derivation SetBandExpanded applies (1.0.20). On
+    -- any screen 910 or taller that is BAND_H exactly.
+    local bandH = UI.frame and (UI.frame:GetHeight() - FIXED_STACK) or BAND_H
     local scroll = CreateFrame("ScrollFrame", nil, pageFrame, "UIPanelScrollFrameTemplate")
-    scroll:SetSize(PAGE_W - 20, BAND_H)
+    scroll:SetSize(PAGE_W - 20, bandH)
     scroll:SetPoint("TOPLEFT", pageFrame, "TOPLEFT", 10, -BAND_Y)
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(BAND_CONTENT_W, BAND_H)
+    content:SetSize(BAND_CONTENT_W, bandH)
     scroll:SetScrollChild(content)
-    page.bandBox = { scroll = scroll, content = content, w = PAGE_W - 20, h = BAND_H }
+    page.bandBox = { scroll = scroll, content = content, w = PAGE_W - 20, h = bandH }
     page.bandRows = {}
     UpdateScrollBar(page.bandBox)
     UI.pages[kind] = page
@@ -2035,7 +2102,9 @@ end
 function UI.Build()
     if UI.frame then return UI.frame end
     local f = CreateFrame("Frame", "ITCHMainFrame", UIParent, "BackdropTemplate")
-    f:SetSize(WIN_W, WIN_H)
+    -- The screen rule's first call site: the standing height is
+    -- a request the rule caps against the live screen (1.0.20).
+    f:SetSize(WIN_W, SizedWindowHeight(WIN_H))
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     -- Frame layering (1.0.11): the twins' shipped construction,
     -- copied from IRS (Options.lua, its Fault 3 fix, hardened over
