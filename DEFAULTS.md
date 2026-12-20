@@ -1,4 +1,4 @@
-# Ideal Talent Comparison Helper — shipped defaults (as of 1.0.10)
+# Ideal Talent Comparison Helper — shipped defaults (as of 1.0.17)
 
 The defaults record owed under the house rule "Defaults are the product"
 (2026-12-19). Read from the code — Store.lua's DEFAULTS table and the
@@ -18,8 +18,9 @@ defaults talk walks. Updated whenever a build changes a default.
 - Left panel holds your LIVE build; right panel holds a sandbox copy
   of your live build ("Sandbox — copy of your live build"). The
   sandbox is free planning — no point budget is enforced there.
-- The summary pane starts at its normal size (Expand is available;
-  expanded starts false).
+- The summary band under the panels starts at its normal height
+  (its Expand is available; expanded starts false on both tabs).
+  Trees render at one fixed tile size; Expand never rescales them.
 - The panel opens centred, movable, clamped to the screen.
 
 ## Minimap button

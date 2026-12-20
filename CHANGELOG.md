@@ -1,5 +1,13 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.17
+
+The window is rebuilt around the two things ITCH does that no other talent addon does: the plain-English summary of what a build does, and the gain and loss between two builds. The comparison now sits between the two summaries as its own column, showing the actual numbers — a talent that hits harder shows how much harder, line for line.
+
+The talent trees are drawn at one clear size, with the connections between talents shown: a path you have spent points along burns brighter than one you haven't. Each panel keeps five everyday buttons — Live, Copy, Clear, Undo and More — with Import, Export, Save and Load under More.
+
+The guide reads as one plain sentence that names the next point, its button says Lock or Unlock, and the level slider appears only while a guide is locked. Hovering a talent shows its name in gold, its rank, and what it does, in the same shape as the summary lines.
+
 ## 1.0.16
 
 The tooltip that appears when you hover a talent or a Legacy perk is now part of the window itself, so it always draws on top of the window.

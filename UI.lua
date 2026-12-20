@@ -1,14 +1,16 @@
 -- Ideal Talent Comparison Helper — UI.lua
 -- The window: tabs (Talents | Legacy | What's New | About), two build
--- panels per tab, a compare block, the guide bar, popups for
--- import/export/save/load. Every control drawn here is wired; features
--- that don't exist in this build (Apply, trainer actions) are drawn
--- nowhere.
+-- panels per tab, the guide row, and — under the panels — the summary
+-- band: left summary | GAIN / LOSS | right summary, rows aligned line
+-- for line (1.0.17, the redesign). Popups for import/export/save/load.
+-- Every control drawn here is wired; features that don't exist in this
+-- build (Apply, trainer actions) are drawn nowhere.
 --
--- Layout discipline (the 0.2.0 lesson): each panel's tree region and
--- summary region are separate frames at fixed offsets — the summary can
--- never render under the tree. Expand grows the summary over the tree
--- region on purpose, with the tree hidden and a Collapse button shown.
+-- Layout discipline (the 0.2.0 lesson, kept): the tree zone and the
+-- summary band are separate frames in separate zones — the summary can
+-- never render under the tree. The band's Expand grows the band over
+-- the tree zone on purpose, with the trees hidden (never rescaled)
+-- and a Collapse button shown.
 
 local _, ITCH = ...
 local Model = ITCH.Model
@@ -27,24 +29,29 @@ local function Note(kind, detail)
     if L then L.Note(kind, detail) end
 end
 
-local WIN_W, WIN_H = 1240, 790
-local PANEL_W, PANEL_H = 598, 500
+local WIN_W, WIN_H = 1380, 790
+local PANEL_W, PANEL_H = 612, 452
 -- Page frames anchor at the SOP content anchor TOPLEFT (8, -100)
--- under the banner plate (1.0.9). Layout rebalance (1.0.12, from
--- Thaxtin's live pass on 1.0.11 — "panel panes need pushed up,
--- you got lotsa room"): the pages carried 58px of dead headroom
--- above the guide bar while the panels starved below it. The
--- guide bar now sits at the page top and the panels start right
--- under it, ending at the same bottom edge as before — the freed
--- room went into the panels (PANEL_H 448 -> 500), and inside the
--- panel into the tree region (TREE_H 246 -> 304); the summary
--- keeps a readable 72 and everything still ends clear of the
--- footer.
+-- under the banner plate (1.0.9). The redesign's geometry
+-- (1.0.17): the window is sized around the trees — tiles are one
+-- fixed size (40px, below at RenderTree) on a 48px pitch, and the
+-- tree zone fits the widest tree the catalogue holds: Legacy's
+-- twelve columns across its three trees (12 x 48 + 2 x 10 group
+-- gaps = 596 = the panel's inner width exactly). The panels are
+-- 612 wide with a 120px middle column between them, which the
+-- summary band's GAIN / LOSS column sits under. Panel height 452
+-- clears the SOP §14 floor (450) the desk owed since 2026-12-19.
+-- Zones, top to bottom: guide row, panels, band heading, band —
+-- and everything still ends clear of the footer.
 local PAGE_W, PAGE_H = WIN_W - 16, WIN_H - 100
-local TREE_Y, TREE_H = 64, 304        -- panel-relative
-local STATUS_Y = 374
-local SUMHEAD_Y = 396
-local SUM_Y, SUM_H = 418, 72
+local TREE_Y, TREE_H = 70, 352        -- panel-relative
+local STATUS_Y = 430
+-- The summary band (page-relative): heading row, then the band
+-- frame. Its bottom edge (554 + 108 = 662) clears the page's
+-- footer zone (PAGE_H - 28 = 662) exactly, the S20 margin.
+local BANDHEAD_Y = 534
+local BAND_Y, BAND_H = 554, 108
+local BAND_MID_X = 630                -- page-relative middle column
 
 -- Text tiers (family SOP §10, 1.0.9): landmark gold for headings
 -- and names, body cream for everything a player reads. A label
@@ -56,10 +63,20 @@ local CREAM = { 0.92, 0.90, 0.84 }   -- body cream
 -- backdrop wears.
 local HOUSE_EDGE = { 0.85, 0.65, 0.25 }
 
+-- The middle column's figures (HQ's ruling on the redesign
+-- brief, 2026-12-20): green for a gain, red for a loss, gold for
+-- a change — a functional marking CONFINED to that column's
+-- figures. These three colours appear nowhere else in the
+-- window; every other surface keeps §10's three tiers.
+local DELTA_GAIN = { 0.49, 0.79, 0.54 }
+local DELTA_LOSS = { 0.88, 0.42, 0.33 }
+local DELTA_CHANGE = { 1, 0.82, 0 }
+local DELTA_SAME = { 0.45, 0.42, 0.35 }  -- the faint dash on an unchanged row
+
 UI.WIN_W, UI.WIN_H = WIN_W, WIN_H
 UI.PANEL_W, UI.PANEL_H = PANEL_W, PANEL_H
 UI.TREE_Y, UI.TREE_H = TREE_Y, TREE_H
-UI.SUM_Y, UI.SUM_H = SUM_Y, SUM_H
+UI.BAND_Y, UI.BAND_H = BAND_Y, BAND_H
 
 -- ---------------------------------------------------------------------------
 -- Small builders. All anchoring is TOPLEFT->TOPLEFT with explicit sizes
@@ -88,15 +105,57 @@ local function MakeLabel(parent, text, x, y, template, gold)
 end
 UI.MakeLabel = MakeLabel
 
-local function MakeButton(parent, text, w, x, y, onClick)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    b:SetSize(w, 20)
+-- Buttons wear the house kit whole (SOP §7 — IRS's MakeButton is
+-- the reference construction): BackdropTemplate + the house
+-- backdrop, a pale-gold GameFontNormal label, the kit's
+-- highlight/pushed pair. No stock button templates anywhere on
+-- the panel (1.0.17 completes the kit adoption the tabs began in
+-- 1.0.10). An optional tooltip — plain words saying what the
+-- button does, the Lazy Talents discipline: controls explain
+-- themselves — is served by ITCH's own tip frame, never
+-- GameTooltip (see the node tooltip note at RenderTree).
+local function MakeButton(parent, text, w, x, y, onClick, tipText)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(w, 22)
     b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-    b:SetText(text)
+    b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    b:SetBackdropColor(0.23, 0.06, 0.05, 1)
+    b:SetBackdropBorderColor(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
+    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetAllPoints(b)
+    fs:SetTextColor(1, 0.87, 0.60)
+    b:SetFontString(fs)
+    b._label = fs
+    local hi = b:CreateTexture()
+    hi:SetAllPoints(b)
+    hi:SetColorTexture(1, 0.85, 0.4, 0.16)
+    b:SetHighlightTexture(hi)
+    local pu = b:CreateTexture()
+    pu:SetAllPoints(b)
+    pu:SetColorTexture(0, 0, 0, 0.28)
+    b:SetPushedTexture(pu)
+    b:SetText(text or "")
+    fs:SetText(text or "")
     if onClick then b:SetScript("OnClick", onClick) end
+    if tipText then
+        b:SetScript("OnEnter", function(self)
+            UI.ShowTipLines(self, { { tipText, CREAM[1], CREAM[2], CREAM[3] } })
+        end)
+        b:SetScript("OnLeave", function() UI.HideNodeTip() end)
+    end
     return b
 end
 UI.MakeButton = MakeButton
+
+-- A kit button's text lives in its font string as well as the
+-- button: keep both in step when a state button changes its words.
+local function SetButtonText(b, text)
+    if not b then return end
+    b:SetText(text)
+    if b._label then b._label:SetText(text) end
+end
+UI.SetButtonText = SetButtonText
 
 -- Tabs wear the house kit whole (SOP §§7–8, 1.0.10 — IRS's
 -- MakeButton and tab construction are the reference): a
@@ -201,7 +260,6 @@ function Panel.new(parent, kind, side, x, y)
     p.catalog, p.build = nil, nil
     p.undoStack = {}
     p.status = ""
-    p.expanded = false
     p.searchText = ""
     p.tiles = {}
     p.isGuideTarget = false
@@ -219,13 +277,18 @@ function Panel.new(parent, kind, side, x, y)
     p.titleLabel = MakeLabel(f, "", 10, -8, nil, true)
     p.subLabel = MakeLabel(f, "", 10, -26, "GameFontNormalSmall")
 
-    -- Button row (panel-relative y = -40)
+    -- Button row (panel-relative y = -40): the five everyday
+    -- buttons (1.0.17 — the redesign; the approved mock, item 5).
+    -- Import / Export / Save / Load live under More; the guide's
+    -- Lock lives in the guide row, beside its sentence.
     local bx = 10
-    local function PB(text, w, fn)
-        local b = MakeButton(f, text, w, bx, -40, function() fn(p) end)
+    local function PB(text, w, fn, tip)
+        local b = MakeButton(f, text, w, bx, -40, function() fn(p) end, tip)
         bx = bx + w + 4
         return b
     end
+    p.liveBtn = PB("Live", 44, function(self) UI.LoadLiveInto(self) end,
+        "Load your live build into this panel.")
     p.copyBtn = PB(side == "left" and "Copy >" or "< Copy", 62, function(self)
         local other = UI.GetOtherPanel(self)
         if other and self.build then
@@ -233,13 +296,7 @@ function Panel.new(parent, kind, side, x, y)
             other.status = "Copied from the " .. self.side .. " panel."
             other:Refresh()
         end
-    end)
-    p.liveBtn = PB("Live", 44, function(self) UI.LoadLiveInto(self) end)
-    p.importBtn = PB("Import", 56, function(self) UI.OpenImport(self) end)
-    p.exportBtn = PB("Export", 56, function(self) UI.OpenExport(self) end)
-    p.saveBtn = PB("Save", 46, function(self) UI.OpenSave(self) end)
-    p.loadBtn = PB("Load", 46, function(self) UI.OpenLoad(self) end)
-    p.guideBtn = PB("Guide", 52, function(self) UI.ToggleGuideFromPanel(self) end)
+    end, "Copy this panel's build into the other panel.")
     p.clearBtn = PB("Clear", 48, function(self)
         -- Clear empties the PANEL — it never touched the game's
         -- build, only what this pane displays. The old handler
@@ -255,8 +312,11 @@ function Panel.new(parent, kind, side, x, y)
             self.status = "Cleared."
             self:Refresh()
         end
-    end)
-    p.undoBtn = PB("Undo", 46, function(self) self:Undo() end)
+    end, "Empty this panel. Undo brings the build back.")
+    p.undoBtn = PB("Undo", 46, function(self) self:Undo() end,
+        "Take back the last change in this panel.")
+    p.moreBtn = PB("More", 48, function(self) UI.ToggleMoreMenu(self) end,
+        "Import, Export, Save and Load live here.")
 
     -- Tree region: its own frame at a fixed rect.
     p.treeRegion = MakeFrame(f, PANEL_W - 16, TREE_H, 8, -TREE_Y)
@@ -264,14 +324,6 @@ function Panel.new(parent, kind, side, x, y)
     p.statusLabel = MakeLabel(f, "", 10, -STATUS_Y, "GameFontNormalSmall")
     p.statusLabel:SetWidth(PANEL_W - 20)
     p.statusLabel:SetWordWrap(true)
-    -- Summary header + expand (the heading is a landmark: gold)
-    p.sumTitle = MakeLabel(f, "Summary", 10, -SUMHEAD_Y, nil, true)
-    p.expandBtn = MakeButton(f, "Expand", 56, PANEL_W - 66, -SUMHEAD_Y, function()
-        p:SetExpanded(not p.expanded)
-    end)
-    -- Summary region: its own frame, below the tree region, always.
-    p.summaryRegion = MakeFrame(f, PANEL_W - 16, SUM_H, 8, -SUM_Y)
-    p.summaryBox = MakeScrollText(p.summaryRegion, PANEL_W - 16, SUM_H, 0, 0)
 
     return p
 end
@@ -306,33 +358,15 @@ function Panel:SetBuild(build, sourceIfNew)
     end
 end
 
-function Panel:SetExpanded(on)
-    self.expanded = on
-    if on then
-        self.treeRegion:Hide()
-        self.summaryRegion:SetSize(PANEL_W - 16, SUM_H + TREE_H + (SUM_Y - TREE_Y - TREE_H))
-        self.summaryRegion:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 8, -TREE_Y)
-        self.summaryBox.scroll:SetSize(PANEL_W - 16, SUM_H + TREE_H + (SUM_Y - TREE_Y - TREE_H))
-        self.expandBtn:SetText("Collapse")
-    else
-        self.treeRegion:Show()
-        self.summaryRegion:SetSize(PANEL_W - 16, SUM_H)
-        self.summaryRegion:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 8, -SUM_Y)
-        self.summaryBox.scroll:SetSize(PANEL_W - 16, SUM_H)
-        self.expandBtn:SetText("Expand")
-    end
-    UpdateScrollBar(self.summaryBox)
-    self:RefreshSummary()
-end
-
 -- ---------------------------------------------------------------------------
 -- Tree rendering
 -- ---------------------------------------------------------------------------
--- Base cell size; RenderTree scales cells DOWN from here to fit
--- the tree region (1.0.12). A row is the tile plus a gap now —
--- the rank text rides the tile's foot, the game's own talent-
--- frame shape — not the tile plus a label line under it.
-local CELL_W, CELL_H = 52, 48
+-- The cell pitch; RenderTree places one fixed 40px tile centred
+-- in each cell (1.0.17 — fixed tiles, no fit-scaling; see
+-- RenderTree). A row is the tile plus a gap — the rank text
+-- rides the tile's foot, the game's own talent-frame shape —
+-- not the tile plus a label line under it.
+local CELL_W, CELL_H = 48, 48
 
 -- Node tooltip (1.0.14–1.0.16 — Thaxtin's live catches, three
 -- builds running: "tooltips still behind the panel").
@@ -387,7 +421,10 @@ local CELL_W, CELL_H = 52, 48
 -- what TileTooltip has always composed — name, rank, the
 -- node's own summary lines, the click hints — same words,
 -- same order, same colours; only the canvas changed, and now
--- its parent.
+-- its parent. (1.0.17 restyles the content only: the summary
+-- lines render in the band's icon · name · effect format. The
+-- construction — parentage, levels set once at build, strata
+-- never set — is untouched.)
 local TIP_W, TIP_PAD = 260, 10
 local nodeTip, nodeTipUnderlay = nil, nil
 local nodeTipText = {} -- pooled FontStrings, one per line
@@ -445,18 +482,51 @@ local function TipLine(i, text, r, g, b)
     return fs
 end
 
+-- Show a set of composed lines on ITCH's own tip frame, beside
+-- the anchor widget: to the anchor's right when the anchor sits
+-- in the window's left half, to its left otherwise, so the tip
+-- never covers the widget it describes; SetClampedToScreen
+-- keeps it on the screen itself. The frame is the 1.0.16
+-- construction — a child of the panel, levels set once at
+-- build, strata inherited and never set. The tile tooltip and
+-- the buttons' plain-words tooltips share this one canvas.
+function UI.ShowTipLines(anchor, lines)
+    local tip = BuildNodeTip()
+    local y = TIP_PAD
+    for i, L in ipairs(lines) do
+        local fs = TipLine(i, L[1], L[2], L[3], L[4])
+        fs:ClearAllPoints()
+        fs:SetWidth(TIP_W - 2 * TIP_PAD)
+        fs:SetPoint("TOPLEFT", tip, "TOPLEFT", TIP_PAD, -y)
+        fs:Show()
+        y = y + (fs:GetStringHeight() or 12)
+    end
+    for i = #lines + 1, #nodeTipText do nodeTipText[i]:Hide() end
+    tip:SetSize(TIP_W, y + TIP_PAD)
+    tip:ClearAllPoints()
+    local cx = anchor.GetCenter and anchor:GetCenter()
+    local wx = UI.frame and UI.frame:GetCenter()
+    if cx and wx and cx < wx then
+        tip:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 6, 0)
+    else
+        tip:SetPoint("TOPLEFT", anchor, "TOPLEFT", -(TIP_W + 6), 0)
+    end
+    nodeTipUnderlay:Show()
+    tip:Show()
+end
+
 local function TileTooltip(panel, node)
     return function(self)
-        local tip = BuildNodeTip()
         local build = panel.build
         local pick = build and build.nodes[node.ID]
         local rank = pick and pick.rank or 0
         local entry = pick and node.entryByID[pick.entry] or node.entries[1]
-        -- The lines, composed exactly as the GameTooltip version
-        -- composed them: name (landmark gold), rank, this node's
-        -- own summary lines from the panel's build, then the
-        -- click hints on an editable panel (with the choice hint
-        -- on a multi-entry node).
+        -- The lines (restyled 1.0.17, construction untouched):
+        -- the talent's name in landmark gold, its rank, then the
+        -- talent's own lines in the summary's own format — icon,
+        -- name in gold, effect (Summary.DisplayText) — then the
+        -- click hints in plain words on an editable panel (with
+        -- the choice hint on a multi-entry node).
         local lines = {}
         lines[#lines + 1] = { (entry and entry.name) or "Talent",
             GOLD[1], GOLD[2], GOLD[3] }
@@ -466,7 +536,8 @@ local function TileTooltip(panel, node)
             local one = Model.NewBuild("x", "sandbox")
             one.nodes[node.ID] = { entry = pick.entry, rank = rank }
             for _, line in ipairs(Summary.BuildLines(panel.catalog, one)) do
-                lines[#lines + 1] = { line.text, 0.9, 0.9, 0.9 }
+                lines[#lines + 1] = { Summary.DisplayText(line),
+                    CREAM[1], CREAM[2], CREAM[3] }
             end
         end
         if panel:IsEditable() then
@@ -475,30 +546,7 @@ local function TileTooltip(panel, node)
                 lines[#lines + 1] = { "Shift-click: switch the choice", 0.7, 0.7, 0.7 }
             end
         end
-        local y = TIP_PAD
-        for i, L in ipairs(lines) do
-            local fs = TipLine(i, L[1], L[2], L[3], L[4])
-            fs:ClearAllPoints()
-            fs:SetWidth(TIP_W - 2 * TIP_PAD)
-            fs:SetPoint("TOPLEFT", tip, "TOPLEFT", TIP_PAD, -y)
-            fs:Show()
-            y = y + (fs:GetStringHeight() or 12)
-        end
-        for i = #lines + 1, #nodeTipText do nodeTipText[i]:Hide() end
-        tip:SetSize(TIP_W, y + TIP_PAD)
-        -- Beside the hovered tile: a left panel's tooltip opens to
-        -- the tile's right, a right panel's to its left, so it
-        -- never covers the tile it describes and never leaves the
-        -- window; SetClampedToScreen keeps it on the screen
-        -- itself.
-        tip:ClearAllPoints()
-        if panel.side == "left" then
-            tip:SetPoint("TOPLEFT", self, "TOPLEFT", self:GetWidth() + 6, 0)
-        else
-            tip:SetPoint("TOPLEFT", self, "TOPLEFT", -(TIP_W + 6), 0)
-        end
-        nodeTipUnderlay:Show()
-        tip:Show()
+        UI.ShowTipLines(self, lines)
     end
 end
 
@@ -547,31 +595,20 @@ function Panel:RenderTree()
         if #ys > maxRows then maxRows = #ys end
     end
 
-    -- Fit (1.0.12 — Thaxtin's live pass on 1.0.11): the cells
-    -- scale DOWN to the tree region, never past it. The old fixed
-    -- 52x58 cells assumed a tree that fit; the real ones don't.
-    -- The Warlock tree needs 11 columns and 7 rows (2026-12-12
-    -- capture): at fixed cells the tiles ran 20px past the
-    -- region's right edge, painted across the summary, and spilled
-    -- below the panel's bottom border. The Legacy set needs 12
-    -- columns (three sparse 4x4 trees): its third tree ran 72px
-    -- past the region and drew its last column OVER the seam onto
-    -- the neighbouring panel's first column — the "overlapping
-    -- icons in the middle of the Legacy tree" he reported. Now
-    -- the widest/tallest axis sets the cell size, tiles centre in
-    -- their cells, and every tile lands inside the region by
-    -- construction; the suite asserts exactly that.
-    local availW, availH = PANEL_W - 16, TREE_H
+    -- Fixed tiles (1.0.17 — the redesign reverses 1.0.12's
+    -- fit-scaling, which was a cleanup fix for a slab layout).
+    -- Tiles are ONE fixed size — 40px, the size Talents Forever
+    -- ships — and never scale down to fit a leftover rectangle;
+    -- in the zoned layout the window is sized around the trees
+    -- instead (see the constants at the head of this file: the
+    -- tree zone fits the widest catalogue shape, Legacy's twelve
+    -- columns, exactly, and the tallest, Warlock's seven rows).
+    -- Tiles centre in their 48px cells, and every tile lands
+    -- inside the region by construction on both real catalogue
+    -- shapes; the suite asserts exactly that, widest trees
+    -- included — the S23 discipline carried to the new geometry.
     local cellW, cellH = CELL_W, CELL_H
-    local gapsW = (#catalog.groups - 1) * 10
-    if totalCols > 0 and totalCols * cellW + gapsW > availW then
-        cellW = math.floor((availW - gapsW) / totalCols)
-    end
-    if maxRows > 0 and 16 + maxRows * cellH > availH then
-        cellH = math.floor((availH - 16) / maxRows)
-    end
-    local tileSize = math.min(40, cellW - 10, cellH - 8)
-    if tileSize < 8 then tileSize = 8 end
+    local tileSize = 40
     self.cellW, self.cellH, self.tileSize = cellW, cellH, tileSize
 
     local groupX = {}
@@ -600,7 +637,8 @@ function Panel:RenderTree()
         local gi = node.groupIndex
         local tx = groupX[gi] + (colIndex[gi][node.posX] or 0) * cellW
             + math.floor((cellW - tileSize) / 2)
-        local ty = -16 - (rowIndex[gi][node.posY] or 0) * cellH - 2
+        local ty = -16 - (rowIndex[gi][node.posY] or 0) * cellH
+            - math.floor((cellH - tileSize) / 2)
         local tile = CreateFrame("Button", nil, region)
         tile:SetSize(tileSize, tileSize)
         tile:SetPoint("TOPLEFT", region, "TOPLEFT", tx, ty)
@@ -641,7 +679,16 @@ function Panel:RenderTree()
         if nextNode == nodeID then hl:Show() end
     end
 
-    -- Edge lines (cosmetic connectors parent -> child).
+    -- Connector lines (1.0.17 — Thaxtin, on the redesign mock:
+    -- "need to have clear connections between the talent
+    -- nodes", so the tree reads as a tree). One line for every
+    -- edge in the catalogue — the edges the Adapter already
+    -- reads with every node, stored on the parent pointing at
+    -- the child in the probe-settled shape; no new game reads,
+    -- no new data. The lines ride the region's BACKGROUND
+    -- layer, under the tiles. A path the build has spent points
+    -- along — parent and child both held — draws brighter than
+    -- an unspent path (the mock's item 11).
     for _, nodeID in ipairs(catalog.nodeOrder) do
         local node = catalog.nodes[nodeID]
         for _, edge in ipairs(node.edges) do
@@ -651,7 +698,14 @@ function Panel:RenderTree()
                 local dx, dy = b.x - a.x, b.y - a.y
                 local len = math.sqrt(dx * dx + dy * dy)
                 tex:SetTexture("Interface\\Buttons\\WHITE8x8")
-                tex:SetVertexColor(0.6, 0.6, 0.6, 0.7)
+                local parentPick = build.nodes[nodeID]
+                local childPick = build.nodes[edge.target]
+                if parentPick and (parentPick.rank or 0) > 0
+                    and childPick and (childPick.rank or 0) > 0 then
+                    tex:SetVertexColor(0.85, 0.74, 0.38, 0.95)
+                else
+                    tex:SetVertexColor(0.45, 0.43, 0.36, 0.6)
+                end
                 tex:SetSize(len, 2)
                 tex:SetPoint("CENTER", region, "TOPLEFT", (a.x + b.x) / 2, -(a.y + b.y) / 2)
                 if tex.SetRotation then
@@ -742,30 +796,6 @@ end
 -- ---------------------------------------------------------------------------
 -- Panel refresh
 -- ---------------------------------------------------------------------------
-function Panel:RefreshSummary()
-    if not self.catalog or not self.build then
-        SetScrollText(self.summaryBox, { "No build loaded." })
-        return
-    end
-    local lines = Summary.BuildLines(self.catalog, self.build)
-    self.summaryLines = lines
-    local texts = {}
-    local q = self.searchText
-    for _, line in ipairs(lines) do
-        -- Display text: the line's talent icon rides at its left
-        -- (1.0.13). The search still matches the plain words —
-        -- never the icon markup — so a search for a texture's
-        -- name can't light up every line.
-        local t = Summary.DisplayText(line)
-        if q and q ~= "" and line.text:lower():find(q, 1, true) then
-            t = "|cffffff00>> " .. t .. "|r"
-        end
-        texts[#texts + 1] = t
-    end
-    if #texts == 0 then texts[1] = "No points placed — nothing to summarise." end
-    SetScrollText(self.summaryBox, texts)
-end
-
 function Panel:Refresh()
     if not self.build then
         self.titleLabel:SetText("")
@@ -776,6 +806,7 @@ function Panel:Refresh()
         -- old early return above this line is why the
         -- 2026-12-20 failure could never reach the screen.
         self.statusLabel:SetText(self.status or "")
+        UI.RefreshBand(self.kind)
         return
     end
     local srcNames = {
@@ -789,10 +820,8 @@ function Panel:Refresh()
         srcNames[self.build.source] or self.build.source or "",
         placed, split, orderNote))
     self.statusLabel:SetText(self.status or "")
-    self.guideBtn:SetText(self.isGuideTarget and "Guide: set" or "Guide")
     self:RenderTree()
-    self:RefreshSummary()
-    UI.RefreshCompare(self.kind)
+    UI.RefreshBand(self.kind)
     UI.RefreshGuideBar(self.kind)
 end
 
@@ -1067,22 +1096,108 @@ end
 -- ---------------------------------------------------------------------------
 UI.guideStatus = { talents = nil, legacy = nil }
 
-function UI.ToggleGuideFromPanel(panel)
-    if Guide.IsLocked(panel.kind) and panel.isGuideTarget then
-        Guide.Unlock(panel.kind)
-        panel.isGuideTarget = false
-        panel.status = "Guide unlocked."
+-- Lock / Unlock from the guide row (1.0.17): the row's button
+-- locks the build the guide would follow — the panel that does
+-- NOT hold the live build when exactly one panel does (the plan
+-- beside your live build); when only the live build is loaded
+-- it locks that (Thaxtin's approved mock locks the live build
+-- itself); otherwise the right panel's build, else the left's.
+function UI.ToggleGuideFromBar(page)
+    local kind = page.kind
+    if Guide.IsLocked(kind) then
+        Guide.Unlock(kind)
+        page.left.isGuideTarget = false
+        page.right.isGuideTarget = false
     else
-        if not panel.build then return end
-        Guide.Lock(panel.kind, panel.build,
-            (panel.build.label or "build") .. " (" .. panel.side .. " panel)")
-        local other = UI.GetOtherPanel(panel)
-        if other then other.isGuideTarget = false end
-        panel.isGuideTarget = true
-        panel.status = "Locked as the guide target."
+        local cand = nil
+        local leftLive = page.left.build and page.left.build.source == "live"
+        local rightLive = page.right.build and page.right.build.source == "live"
+        if leftLive and not rightLive and page.right.build then
+            cand = page.right
+        elseif rightLive and not leftLive and page.left.build then
+            cand = page.left
+        elseif page.right.build then
+            cand = page.right
+        elseif page.left.build then
+            cand = page.left
+        end
+        if cand then
+            local desc = cand.build.source == "live" and "your live build"
+                or cand.build.label or "a build"
+            Guide.Lock(kind, cand.build, desc)
+            cand.isGuideTarget = true
+            local other = UI.GetOtherPanel(cand)
+            if other then other.isGuideTarget = false end
+        end
     end
-    panel:Refresh()
-    UI.RefreshAll(panel.kind)
+    UI.RefreshAll(kind)
+end
+
+-- ---------------------------------------------------------------------------
+-- The More menu (1.0.17): Import / Export / Save / Load, one small
+-- menu per panel, reached from the panel's More button. Built as
+-- a child of the window frame — the parentage construction (the
+-- SOP's standing note from the 2026-12-20 probe: a frame that
+-- must draw over the panel is the panel's child) — with its
+-- level set once at build as a panel-relative offset, strata
+-- inherited and never set, exactly the node tooltip's shape.
+-- Its entries are house-kit buttons. Nothing the entries do
+-- changes: they call the same popup openers the old per-panel
+-- buttons called.
+-- ---------------------------------------------------------------------------
+local moreMenu = nil
+
+local function GetMoreMenu()
+    if moreMenu then return moreMenu end
+    local base = UI.frame and UI.frame:GetFrameLevel() or 100
+    local f = CreateFrame("Frame", nil, UI.frame, "BackdropTemplate")
+    f:SetFrameLevel(base + 100)
+    f:SetSize(132, 118)
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 16, edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    f:SetClampedToScreen(true)
+    f:Hide()
+    local m = { frame = f, panel = nil, buttons = {} }
+    local defs = {
+        { key = "import", label = "Import", open = function(p) UI.OpenImport(p) end },
+        { key = "export", label = "Export", open = function(p) UI.OpenExport(p) end },
+        { key = "save", label = "Save", open = function(p) UI.OpenSave(p) end },
+        { key = "load", label = "Load", open = function(p) UI.OpenLoad(p) end },
+    }
+    local y = -8
+    for _, def in ipairs(defs) do
+        local open = def.open
+        local b = MakeButton(f, def.label, 116, 8, y, function()
+            local p = m.panel
+            f:Hide()
+            if p then open(p) end
+        end)
+        m.buttons[def.key] = b
+        y = y - 26
+    end
+    moreMenu = m
+    UI.moreMenu = m
+    return m
+end
+
+function UI.ToggleMoreMenu(panel)
+    local m = GetMoreMenu()
+    if m.frame:IsShown() and m.panel == panel then
+        m.frame:Hide()
+        return
+    end
+    m.panel = panel
+    m.frame:ClearAllPoints()
+    m.frame:SetPoint("TOPLEFT", panel.moreBtn, "BOTTOMLEFT", 0, -4)
+    m.frame:Show()
+end
+
+function UI.HideMoreMenu()
+    if moreMenu then moreMenu.frame:Hide() end
 end
 
 function UI.RefreshGuide(kind)
@@ -1105,21 +1220,36 @@ function UI.RefreshGuideBar(kind)
     if not page or not page.guideText then return end
     UI.RefreshGuide(kind)
     local st = UI.guideStatus[kind]
+    local locked = Guide.IsLocked(kind)
+    -- The state buttons carry the settled words (scope ledger
+    -- L42, restored by the redesign): Lock or Unlock by state,
+    -- Auto: On / Auto: Off. Lock and Auto stay separate states.
+    SetButtonText(page.lockBtn, locked and "Unlock" or "Lock")
     local auto = Guide.IsAuto(kind)
-    page.autoBtn:SetText("Auto: " .. (auto and "On" or "Off"))
-    if kind == "talents" and page.levelValue then
+    SetButtonText(page.autoBtn, "Auto: " .. (auto and "On" or "Off"))
+    -- The level slider is shown ONLY while a guide is locked
+    -- (the approved mock, item 3): with no guide there is
+    -- nothing for it to grey (L25–L26 behaviour unchanged).
+    if page.levelWidgets then
+        for _, w in ipairs(page.levelWidgets) do w:SetShown(locked) end
+    end
+    if kind == "talents" and page.levelValue and locked then
         local lvl = Guide.GetLevel(kind, ITCH.Adapter.PlayerLevel())
         page.levelValue:SetText(tostring(lvl))
         page.levelSlider:SetValue(lvl)
     end
-    if not Guide.IsLocked(kind) then
+    -- The guide row is ONE plain sentence a stranger can read
+    -- (1.0.17): what is being followed, and the next point.
+    if not locked then
         page.guideText:SetText(kind == "legacy"
             and UI.LegacyPointsLine(page)
-            or "No guide locked. A panel's Guide button locks that build as the target your live build is measured against.")
+            or "No guide locked. Press Lock to follow a build — ITCH names the next point as you level.")
         return
     end
+    local desc = (Store.GetGuide(kind) or {}).sourceDesc or "a build"
     if not st then
-        page.guideText:SetText("Guide locked, but no panel currently holds your live build — press Live on a panel.")
+        page.guideText:SetText("Following: " .. desc ..
+            ", locked as the guide — press Live on a panel to see your progress toward it.")
         return
     end
     if st.divergence then
@@ -1127,21 +1257,13 @@ function UI.RefreshGuideBar(kind)
             ". The guide can't be followed until your live build is inside it again.")
         return
     end
-    local text = string.format("Guide (%s): %d of %d points matched.",
-        (Store.GetGuide(kind) or {}).sourceDesc or "locked build",
-        st.matched or 0, st.total or 0)
+    local text = "Following: " .. desc .. ", locked as the guide"
     if st.complete then
-        text = text .. " Guide complete — every guide point is in your live build."
+        text = text .. " · Guide complete — every guide point is in your live build."
     elseif st.nextNode then
         local catalog = (page.left.catalog or page.right.catalog)
         local name = catalog and Model.NodeName(catalog, st.nextNode) or "?"
-        text = text .. " Next point: " .. name .. " (highlighted on your live tree)."
-        if kind == "talents" then
-            local lvl = Guide.GetLevel(kind, ITCH.Adapter.PlayerLevel())
-            local _, allowance = Guide.GreyedAtLevel(catalog, st.guide, lvl)
-            text = text .. string.format(" Level view %d: %d guide points reached by then.",
-                lvl, math.min(allowance, st.total or 0))
-        end
+        text = text .. " · Next point: " .. name .. " (highlighted on your live tree)."
     end
     if kind == "legacy" then
         text = text .. " " .. UI.LegacyPointsLine(page)
@@ -1172,36 +1294,164 @@ function UI.LegacyPointsLine(page)
         catalog.spent or 0, catalog.unspent or 0, cap)
 end
 
-function UI.RefreshCompare(kind)
+-- ---------------------------------------------------------------------------
+-- The summary band (1.0.17 — the redesign; L17 as amended). One
+-- band under the panels in three columns — left summary | GAIN /
+-- LOSS | right summary — rows aligned line for line by
+-- construction: each row is one frame holding the row's three
+-- cells, so a wrapped line grows its own row and the columns
+-- can never drift apart. The recomputation and gained/lost/
+-- changed keying are the compare block's, unchanged (Summary.
+-- BandRows over Summary.BuildLines); only the home moved — the
+-- under-panel Compare block is gone, and its 1.0.13 heading
+-- derivation (name the panels from what they hold at render
+-- time, never assume) lives on in the band's column headings.
+-- ---------------------------------------------------------------------------
+-- Column geometry inside the band's scroll child (child x = 0
+-- is the left panel's left edge; the middle column sits in the
+-- 120px between the panels).
+local BAND_COLS = {
+    left = { x = 0, w = 612 },
+    mid = { x = 620, w = 104 },
+    right = { x = 732, w = 594 },
+}
+local DELTA_COLOURS = { gain = DELTA_GAIN, loss = DELTA_LOSS, change = DELTA_CHANGE }
+
+local function BandPanelName(panel, fallback)
+    if not panel.build then return fallback end
+    local srcNames = {
+        live = "Live", sandbox = "Sandbox", imported = "Imported", saved = "Saved",
+    }
+    return srcNames[panel.build.source] or panel.build.source or fallback
+end
+
+local function BandCellText(line, q)
+    if not line then return "" end
+    -- Display text: the line's icon and its name in gold
+    -- (Summary.DisplayText). The search still matches the plain
+    -- words — never the markup — as the per-panel summary's did.
+    local t = Summary.DisplayText(line)
+    if q and q ~= "" and line.text:lower():find(q, 1, true) then
+        t = "|cffffff00>> " .. t .. "|r"
+    end
+    return t
+end
+
+local function BandRowMatches(row, q)
+    if not q or q == "" then return false end
+    if row.left and row.left.text:lower():find(q, 1, true) then return true end
+    if row.right and row.right.text:lower():find(q, 1, true) then return true end
+    return false
+end
+
+function UI.RefreshBand(kind)
     local page = UI.pages[kind]
-    if not page or not page.compareBox then return end
+    if not page or not page.bandBox then return end
     local a, b = page.left, page.right
-    -- The heading names the compared builds by where they
-    -- actually sit (1.0.13, appended — Thaxtin's live catch on
-    -- 1.0.12): the words are derived from what each panel holds
-    -- at render time, never assumed. The text used to be baked
-    -- in at page build ("sandbox (right) against live (left)")
-    -- and stood unchanged when he cleared the left pane and
-    -- loaded Live into the right — the comparison itself was
-    -- right and its heading read exactly backwards. With a
-    -- panel empty, the heading falls back to the position-only
-    -- form, which is true in every state.
-    if page.compareLabel then
-        if a.build and b.build then
-            page.compareLabel:SetText(string.format(
-                "Compare — %s (right) against %s (left)",
-                b.build.source or "build", a.build.source or "build"))
+    page.bandLeftTitle:SetText(BandPanelName(a, "Left panel") .. " — Summary")
+    page.bandRightTitle:SetText(BandPanelName(b, "Right panel") .. " — Summary")
+    local rows
+    if not a.build or not b.build or not a.catalog then
+        rows = { { message = "Load builds into both panels to compare them." } }
+    else
+        local linesA = Summary.BuildLines(a.catalog, a.build)
+        local linesB = Summary.BuildLines(b.catalog, b.build)
+        if #linesA == 0 and #linesB == 0 then
+            rows = { { message = "No points placed — nothing to summarise." } }
         else
-            page.compareLabel:SetText("Compare — right panel against left panel")
+            rows = Summary.BandRows(linesA, linesB)
         end
     end
-    if not a.build or not b.build or not a.catalog then
-        SetScrollText(page.compareBox, { "Load builds into both panels to compare them." })
-        return
+    local content = page.bandBox.content
+    local q = a.searchText
+    local y = 0
+    for i, row in ipairs(rows) do
+        local rf = page.bandRows[i]
+        if not rf then
+            rf = { frame = CreateFrame("Frame", nil, content) }
+            local function cell(col, justify)
+                local fs = rf.frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                fs:SetPoint("TOPLEFT", rf.frame, "TOPLEFT", col.x, 0)
+                fs:SetWidth(col.w)
+                fs:SetJustifyH(justify)
+                fs:SetWordWrap(true)
+                fs:SetTextColor(CREAM[1], CREAM[2], CREAM[3])
+                return fs
+            end
+            rf.leftText = cell(BAND_COLS.left, "LEFT")
+            rf.midText = cell(BAND_COLS.mid, "CENTER")
+            rf.rightText = cell(BAND_COLS.right, "LEFT")
+            page.bandRows[i] = rf
+        end
+        rf.frame:ClearAllPoints()
+        rf.frame:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        rf.frame:SetSize(PAGE_W - 38, 14)
+        rf.frame:Show()
+        if row.message then
+            rf.leftText:SetText(row.message)
+            rf.midText:SetText("")
+            rf.rightText:SetText("")
+            rf.row = nil
+        else
+            rf.leftText:SetText(BandCellText(row.left, q))
+            rf.rightText:SetText(BandCellText(row.right, q))
+            if row.kind == "same" then
+                -- A same line shows nothing of its own; the
+                -- faint dash holds the row for the eye (the
+                -- approved mock, item 6).
+                rf.midText:SetText("—")
+                rf.midText:SetTextColor(DELTA_SAME[1], DELTA_SAME[2], DELTA_SAME[3])
+            else
+                local dt = row.delta or ""
+                -- Search reaches the middle column's rows by
+                -- their line (L27): a row either side matches
+                -- lights its figure too.
+                if BandRowMatches(row, q) then
+                    dt = "|cffffff00" .. dt .. "|r"
+                end
+                rf.midText:SetText(dt)
+                local c = DELTA_COLOURS[row.deltaKind] or CREAM
+                rf.midText:SetTextColor(c[1], c[2], c[3])
+            end
+            rf.row = row
+        end
+        local h = math.max(rf.leftText:GetStringHeight() or 12,
+            rf.rightText:GetStringHeight() or 12, 14)
+        rf.frame:SetSize(PAGE_W - 38, h)
+        y = y + h + 2
     end
-    local lines = Summary.CompareText(a.catalog, a.build, b.build,
-        a.build.label, b.build.label)
-    SetScrollText(page.compareBox, lines)
+    for i = #rows + 1, #page.bandRows do page.bandRows[i].frame:Hide() end
+    content:SetSize(PAGE_W - 38, math.max(y, page.bandBox.h))
+    if page.bandBox.scroll.UpdateScrollChildRect then
+        page.bandBox.scroll:UpdateScrollChildRect()
+    end
+    UpdateScrollBar(page.bandBox)
+end
+
+-- Expand (L16, kept on the band by HQ's ruling on the brief):
+-- the band grows taller and shows more lines; the tiles never
+-- rescale — the tree regions hide while the band covers the
+-- tree zone, and Collapse restores both.
+function UI.SetBandExpanded(page, on)
+    if not page or not page.bandBox then return end
+    page.expanded = on and true or false
+    local scroll = page.bandBox.scroll
+    scroll:ClearAllPoints()
+    if page.expanded then
+        page.left.treeRegion:Hide()
+        page.right.treeRegion:Hide()
+        scroll:SetPoint("TOPLEFT", page.frame, "TOPLEFT", 10, -146)
+        scroll:SetSize(PAGE_W - 20, (BAND_Y + BAND_H) - 146)
+        SetButtonText(page.expandBtn, "Collapse")
+    else
+        page.left.treeRegion:Show()
+        page.right.treeRegion:Show()
+        scroll:SetPoint("TOPLEFT", page.frame, "TOPLEFT", 10, -BAND_Y)
+        scroll:SetSize(PAGE_W - 20, BAND_H)
+        SetButtonText(page.expandBtn, "Expand")
+    end
+    page.bandBox.h = scroll:GetHeight()
+    UI.RefreshBand(page.kind)
 end
 
 function UI.RefreshAll(kind)
@@ -1210,7 +1460,7 @@ function UI.RefreshAll(kind)
     UI.RefreshGuide(kind)
     page.left:Refresh()
     page.right:Refresh()
-    UI.RefreshCompare(kind)
+    UI.RefreshBand(kind)
     UI.RefreshGuideBar(kind)
 end
 
@@ -1370,7 +1620,17 @@ UI.pages = {}
 local function BuildGuideBar(page, kind, withLevel)
     local bar = MakeFrame(page.frame, PAGE_W - 20, 66, 10, -4)
     page.guideBar = bar
-    page.autoBtn = MakeButton(bar, "Auto: Off", 76, 0, -34, function()
+    page.guideText = MakeLabel(bar, "", 0, 0, "GameFontNormal")
+    page.guideText:SetWidth(PAGE_W - 40)
+    page.guideText:SetWordWrap(true)
+
+    -- The guide row's two state buttons (1.0.17): Lock/Unlock by
+    -- state and Auto: On / Auto: Off, under the one plain
+    -- sentence RefreshGuideBar composes.
+    page.lockBtn = MakeButton(bar, "Lock", 76, 0, -38, function()
+        UI.ToggleGuideFromBar(page)
+    end, "Lock a build as the guide, or unlock the guide.")
+    page.autoBtn = MakeButton(bar, "Auto: Off", 84, 84, -38, function()
         local on = not Guide.IsAuto(kind)
         local lockBuild, lockDesc
         if on and not Guide.IsLocked(kind) then
@@ -1388,21 +1648,23 @@ local function BuildGuideBar(page, kind, withLevel)
             cand.isGuideTarget = true
         end
         UI.RefreshAll(kind)
-    end)
-    page.guideText = MakeLabel(bar, "", 0, 0, "GameFontNormal")
-    page.guideText:SetWidth(PAGE_W - 40)
-    page.guideText:SetWordWrap(true)
+    end, "Auto On locks a guide by itself and keeps naming the next point. Auto Off never unlocks.")
 
     if withLevel then
-        MakeLabel(bar, "Level view:", 96, -38, "GameFontNormalSmall")
-        page.levelMinus = MakeButton(bar, "-", 20, 160, -34, function()
+        -- The level slider group: built once, shown only while a
+        -- guide is locked (RefreshGuideBar drives the group).
+        local widgets = {}
+        local lbl = MakeLabel(bar, "See this build at level:", 184, -42, "GameFontNormalSmall")
+        widgets[#widgets + 1] = lbl
+        page.levelMinus = MakeButton(bar, "-", 20, 324, -38, function()
             local lvl = math.max(1, Guide.GetLevel(kind, ITCH.Adapter.PlayerLevel()) - 1)
             Guide.SetLevel(kind, lvl)
             UI.RefreshAll(kind)
         end)
+        widgets[#widgets + 1] = page.levelMinus
         local slider = CreateFrame("Slider", nil, bar, "OptionsSliderTemplate")
         slider:SetSize(160, 16)
-        slider:SetPoint("TOPLEFT", bar, "TOPLEFT", 184, -36)
+        slider:SetPoint("TOPLEFT", bar, "TOPLEFT", 348, -40)
         slider:SetMinMaxValues(1, 60)
         slider:SetValueStep(1)
         slider:SetValue(ITCH.Adapter.PlayerLevel())
@@ -1414,19 +1676,33 @@ local function BuildGuideBar(page, kind, withLevel)
             end
         end)
         page.levelSlider = slider
-        page.levelPlus = MakeButton(bar, "+", 20, 348, -34, function()
+        widgets[#widgets + 1] = slider
+        page.levelPlus = MakeButton(bar, "+", 20, 512, -38, function()
             local lvl = math.min(60, Guide.GetLevel(kind, ITCH.Adapter.PlayerLevel()) + 1)
             Guide.SetLevel(kind, lvl)
             UI.RefreshAll(kind)
         end)
-        page.levelValue = MakeLabel(bar, tostring(ITCH.Adapter.PlayerLevel()), 372, -38)
+        widgets[#widgets + 1] = page.levelPlus
+        page.levelValue = MakeLabel(bar, tostring(ITCH.Adapter.PlayerLevel()), 536, -42)
+        widgets[#widgets + 1] = page.levelValue
+        page.levelWidgets = widgets
+        for _, w in ipairs(widgets) do w:Hide() end
     end
+end
 
-    -- Search (both pages): highlights matching talents + summary lines.
-    MakeLabel(bar, "Search:", PAGE_W - 250, -38, "GameFontNormalSmall")
-    local eb = CreateFrame("EditBox", nil, bar, "InputBoxTemplate")
+local function BuildPanelPage(kind, withLevel)
+    local pageFrame = MakeFrame(UI.frame, PAGE_W, PAGE_H, 8, -100)
+    local page = { kind = kind, frame = pageFrame, expanded = false }
+
+    -- Search (1.0.17): quiet at the right of the tab row (the
+    -- approved mock, item 9) — anchored in the page frame's top
+    -- band, right of where the tabs end. It highlights matching
+    -- talents on both panels' trees AND matching summary lines,
+    -- the middle column's rows included (L27).
+    MakeLabel(pageFrame, "Search:", PAGE_W - 252, 10, "GameFontNormalSmall")
+    local eb = CreateFrame("EditBox", nil, pageFrame, "InputBoxTemplate")
     eb:SetSize(180, 24)
-    eb:SetPoint("TOPLEFT", bar, "TOPLEFT", PAGE_W - 200, -34)
+    eb:SetPoint("TOPLEFT", pageFrame, "TOPLEFT", PAGE_W - 202, 6)
     eb:SetAutoFocus(false)
     eb:SetScript("OnTextChanged", function(self)
         local q = (self:GetText() or ""):lower()
@@ -1437,22 +1713,33 @@ local function BuildGuideBar(page, kind, withLevel)
     end)
     eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     page.searchBox = eb
-end
 
-local function BuildPanelPage(kind, withLevel)
-    local pageFrame = MakeFrame(UI.frame, PAGE_W, PAGE_H, 8, -100)
-    local page = { kind = kind, frame = pageFrame }
     BuildGuideBar(page, kind, withLevel)
     page.left = Panel.new(pageFrame, kind, "left", 10, -76)
     page.right = Panel.new(pageFrame, kind, "right", PAGE_W - PANEL_W - 10, -76)
-    -- The compare heading is a landmark: gold (SOP §10). Its
-    -- text starts in the position-only form; RefreshCompare
-    -- derives the named form from the panels' actual contents
-    -- on every refresh (1.0.13).
-    local compLabel = MakeLabel(pageFrame,
-        "Compare — right panel against left panel", 10, -584, nil, true)
-    page.compareLabel = compLabel
-    page.compareBox = MakeScrollText(pageFrame, PAGE_W - 20, 60, 10, -602)
+
+    -- The summary band (1.0.17): heading row + the three-column
+    -- scroll band under the panels. The column headings are
+    -- landmarks (gold, SOP §10); RefreshBand derives their text
+    -- from what the panels hold at render time.
+    page.bandLeftTitle = MakeLabel(pageFrame, "", 10, -BANDHEAD_Y, nil, true)
+    page.bandMidTitle = MakeLabel(pageFrame, "GAIN / LOSS",
+        BAND_MID_X, -BANDHEAD_Y, nil, true)
+    page.bandRightTitle = MakeLabel(pageFrame, "",
+        PAGE_W - PANEL_W - 10, -BANDHEAD_Y, nil, true)
+    page.expandBtn = MakeButton(pageFrame, "Expand", 64,
+        PAGE_W - 74, -BANDHEAD_Y - 2, function()
+            UI.SetBandExpanded(page, not page.expanded)
+        end, "Grow the summary band taller, to read more lines at once. The trees keep their size.")
+    local scroll = CreateFrame("ScrollFrame", nil, pageFrame, "UIPanelScrollFrameTemplate")
+    scroll:SetSize(PAGE_W - 20, BAND_H)
+    scroll:SetPoint("TOPLEFT", pageFrame, "TOPLEFT", 10, -BAND_Y)
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(PAGE_W - 38, BAND_H)
+    scroll:SetScrollChild(content)
+    page.bandBox = { scroll = scroll, content = content, w = PAGE_W - 20, h = BAND_H }
+    page.bandRows = {}
+    UpdateScrollBar(page.bandBox)
     UI.pages[kind] = page
     return page
 end
@@ -1542,9 +1829,15 @@ function UI.ShowPage(id)
     end
     local page = UI.PageFrame(id)
     if page then page:Show() end
+    UI.HideMoreMenu()
     if id == "talents" or id == "legacy" then
         UI.EnsurePageLoaded(id)
         UI.RefreshAll(id)
+        -- The band opens at its top (SOP §8's reset, the same
+        -- the text pages use): every show or tab change returns
+        -- its scroll to 0.
+        local pg = UI.pages[id]
+        if pg and pg.bandBox then pg.bandBox.scroll:SetVerticalScroll(0) end
     elseif id == "about" then
         FillAbout()
         -- The page opens at its own top (SOP §9): the scroll
@@ -1715,14 +2008,17 @@ function UI.Build()
     UI.minimapTick = tick
     MakeLabel(f, "Show the minimap button", 38, -(WIN_H - 30), "GameFontNormalSmall")
 
-    -- Footer (family SOP §12, 1.0.9): the credit plus one "Also:"
-    -- per other PUBLISHED addon — name and slash only, no
-    -- descriptions — in the signature dim gold, bottom centre.
-    -- Centred on the wide window, it clears the minimap tick at
-    -- bottom-left by a wide margin.
+    -- Footer (family SOP §12, FINAL form — Thaxtin via HQ,
+    -- 2026-12-19; landed 1.0.17): the credit, then the addon's
+    -- own name and slash, nothing else — the About page already
+    -- lists the other addons. Signature dim gold, bottom centre,
+    -- and WIDTH-LIMITED to the panel, so the string can never
+    -- run past the panel's edges (Thaxtin's IOPEN catch); the
+    -- suite asserts the rendered width against the limit.
     local footer = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     footer:SetPoint("BOTTOM", f, "BOTTOM", 0, 8)
-    footer:SetText("An Ideal addon by Thaxtin  |  Also: Ideal Reminder System (/irs)  |  Also: Ideal Dungeon Level Explorer (/idle)")
+    footer:SetWidth(WIN_W - 100)
+    footer:SetText("An Ideal addon by Thaxtin — Ideal Talent Comparison Helper (/itch)")
     footer:SetTextColor(0.62, 0.53, 0.36)
     UI.footerLabel = footer
 

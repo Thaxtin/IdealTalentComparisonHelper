@@ -68,11 +68,17 @@ local function LineIcons(entry)
 end
 
 -- BuildLines(catalog, build) -> array of
---   { key=, nodeID=, name=, text=, icons={...},
+--   { key=, nodeID=, name=, text=, body=, icons={...},
 --     kind="effect"|"uncatalogued"|"partial" }
 -- key is (nodeID, effectIndex) so the diff can track a single effect
 -- across two builds — a pure rank change lands in "changed" with both
 -- numbers, never vanishes.
+-- body is the line's text WITHOUT the talent's name: for an effect
+-- line it is the effect text itself; for the uncatalogued and
+-- partial lines it is the part after the name, separator included
+-- (" — effect not yet catalogued."). DisplayText joins name and
+-- body, so the name is rendered once, in gold, on every surface —
+-- and text keeps its historical whole-line shape for the diff.
 function Summary.BuildLines(catalog, build)
     local lines = {}
     for _, nodeID in ipairs(SortedHeldNodes(catalog, build)) do
@@ -90,6 +96,7 @@ function Summary.BuildLines(catalog, build)
             lines[#lines + 1] = {
                 key = keyBase .. "0", nodeID = nodeID, name = name,
                 text = name .. " — effect not yet catalogued.",
+                body = " — effect not yet catalogued.",
                 icons = icons, kind = "uncatalogued",
             }
         else
@@ -98,8 +105,8 @@ function Summary.BuildLines(catalog, build)
                 if text then
                     lines[#lines + 1] = {
                         key = keyBase .. ei, nodeID = nodeID,
-                        name = name, text = text, icons = icons,
-                        kind = "effect",
+                        name = name, text = text, body = text,
+                        icons = icons, kind = "effect",
                     }
                 end
             end
@@ -107,6 +114,7 @@ function Summary.BuildLines(catalog, build)
                 lines[#lines + 1] = {
                     key = keyBase .. "partial", nodeID = nodeID, name = name,
                     text = name .. " — one further effect is not yet catalogued at this rank.",
+                    body = " — one further effect is not yet catalogued at this rank.",
                     icons = icons, kind = "partial",
                 }
             end
@@ -161,18 +169,34 @@ end
 Summary.IconEscape = IconEscape
 
 -- The display form of one line record: its icons as inline
--- textures at the left, then the words. The space after the
--- escapes is the wrap point — the icons stay on the line's first
--- row and the words wrap after them, never stranding an icon
--- alone on a row of its own.
+-- textures at the left, then the talent's NAME in landmark gold,
+-- then the effect (1.0.17 — the redesign's settled line format:
+-- icon · name · effect, Thaxtin 2026-12-20; a talent with several
+-- effects repeats its name on each of its lines). The space after
+-- the escapes is the wrap point — the icons stay on the line's
+-- first row and the words wrap after them, never stranding an
+-- icon alone on a row of its own. line.text stays the plain
+-- whole-line words (the diff compares text, and the search
+-- matches it); the name joins the body here, at display time,
+-- from the record's own fields. A record with no name (framing
+-- text, hand-built records) renders as it always did.
 function Summary.DisplayText(line)
     local parts = {}
     for _, icon in ipairs(line.icons or {}) do
         local esc = IconEscape(icon)
         if esc then parts[#parts + 1] = esc end
     end
+    local prefix = ""
+    if #parts > 0 then prefix = table.concat(parts, " ") .. " " end
+    if line.name then
+        local body = line.body or line.text
+        if body:sub(1, 1) == " " then
+            return prefix .. "|cffffd200" .. line.name .. "|r" .. body
+        end
+        return prefix .. "|cffffd200" .. line.name .. "|r " .. body
+    end
     if #parts == 0 then return line.text end
-    return table.concat(parts, " ") .. " " .. line.text
+    return prefix .. line.text
 end
 
 -- Display text block (one string per line record, icons inline).
@@ -207,6 +231,181 @@ function Summary.DiffLines(linesA, linesB)
         if not byKeyB[l.key] then lose[#lose + 1] = l end
     end
     return { gain = gain, lose = lose, changed = changed }
+end
+
+-- ---------------------------------------------------------------------------
+-- The gain/loss band rows (1.0.17 — the redesign; scope ledger L17
+-- as amended by Thaxtin's ruling of 2026-12-20). BandRows aligns
+-- two builds' summary lines ROW FOR ROW for the three-column band
+-- (left summary | GAIN / LOSS | right summary): every line of
+-- either build appears exactly once, a shared line sits beside
+-- itself, and a gained line is inserted after the shared line it
+-- follows in the right build's order (gains before any shared line
+-- lead the band). Each row carries the middle column's figure:
+--   * changed — the DIFFERENCE between the two lines' numbers
+--     ("+8%", "+1.6 sec"), computed from the numbers the lines
+--     themselves carry, position by position;
+--   * gained — the line's full effect as a gain (its numbers,
+--     signed +);
+--   * lost — the line's effect as a loss (its numbers, signed -);
+--   * same — no figure (the band draws a faint dash).
+-- Where an effect is pure words with no number, the middle
+-- carries a SHORT FORM OF THE WORDS (the first four words) — it
+-- never invents a number (L18). An uncatalogued line's figure is
+-- the honest "not yet catalogued". The keying is DiffLines'
+-- keying, unchanged — only the home and the figures are new.
+-- ---------------------------------------------------------------------------
+
+-- The numbers a rendered line carries, in order, each with the
+-- unit the line itself gives it ("%" hard against the number, or
+-- one of the duration/range words the catalogue's texts use).
+local function ExtractNumbers(text)
+    local out = {}
+    local i = 1
+    while true do
+        local s, e, num = text:find("(%d+%.?%d*)", i)
+        if not s then break end
+        local unit = ""
+        if text:sub(e + 1, e + 1) == "%" then
+            unit = "%"
+        else
+            local word = text:sub(e + 1):match("^%s([%a]+)")
+            if word == "sec" or word == "min" or word == "yd" or word == "hr" then
+                unit = " " .. word
+            end
+        end
+        out[#out + 1] = { value = tonumber(num), unit = unit }
+        i = e + 1
+    end
+    return out
+end
+Summary.ExtractNumbers = ExtractNumbers
+
+local function FmtNum(v)
+    if v == math.floor(v) then return string.format("%d", v) end
+    local s = string.format("%.2f", v)
+    s = s:gsub("0+$", ""):gsub("%.$", "")
+    return s
+end
+
+-- A line's numbers as a signed list: "+8%, +1.6 sec" (sign = 1)
+-- or "-8%, -1.6 sec" (sign = -1).
+local function SignedList(nums, sign)
+    local parts = {}
+    for _, n in ipairs(nums) do
+        parts[#parts + 1] = (sign > 0 and "+" or "-") .. FmtNum(n.value) .. n.unit
+    end
+    return table.concat(parts, ", ")
+end
+
+-- The changed figure: position-by-position differences between
+-- the two lines' numbers. Nil when the numbers cannot carry the
+-- figure (either side numberless, counts differ, or every
+-- difference is zero — a wording change, not a number change),
+-- so the caller falls back to the words.
+local function DeltaFromNumbers(numsA, numsB)
+    if #numsA == 0 or #numsA ~= #numsB then return nil end
+    local parts = {}
+    for i = 1, #numsA do
+        local d = numsB[i].value - numsA[i].value
+        if d > 0 then
+            parts[#parts + 1] = "+" .. FmtNum(d) .. numsB[i].unit
+        elseif d < 0 then
+            parts[#parts + 1] = "-" .. FmtNum(-d) .. numsB[i].unit
+        end
+    end
+    if #parts == 0 then return nil end
+    return table.concat(parts, ", ")
+end
+
+-- A short form of a line's words: its first four words, with an
+-- ellipsis when the line runs longer.
+local function WordShort(text)
+    local words = {}
+    for w in text:gmatch("%S+") do
+        words[#words + 1] = w
+        if #words == 4 then break end
+    end
+    local short = table.concat(words, " ")
+    if text:match("^%s*%S+%s+%S+%s+%S+%s+%S+%s+%S+") then
+        short = short .. "…"
+    end
+    return short
+end
+Summary.WordShort = WordShort
+
+local function RowDelta(kind, lineA, lineB)
+    if kind == "changed" then
+        local d = DeltaFromNumbers(
+            ExtractNumbers(lineA.text), ExtractNumbers(lineB.text))
+        if d then return d, "change" end
+        return WordShort(lineB.text), "change"
+    elseif kind == "gained" then
+        if lineB.kind ~= "effect" then return "not yet catalogued", "gain" end
+        local nums = ExtractNumbers(lineB.text)
+        if #nums > 0 then return SignedList(nums, 1), "gain" end
+        return WordShort(lineB.text), "gain"
+    elseif kind == "lost" then
+        if lineA.kind ~= "effect" then return "not yet catalogued", "loss" end
+        local nums = ExtractNumbers(lineA.text)
+        if #nums > 0 then return SignedList(nums, -1), "loss" end
+        return WordShort(lineA.text), "loss"
+    end
+    return nil, nil
+end
+
+-- BandRows(linesA, linesB) -> array of
+--   { left=lineA|nil, right=lineB|nil,
+--     kind="same"|"changed"|"gained"|"lost",
+--     delta=text|nil, deltaKind="gain"|"loss"|"change"|nil }
+-- "Left" is build A, "right" is build B: a gain is what B has
+-- that A doesn't, exactly DiffLines' sense.
+function Summary.BandRows(linesA, linesB)
+    local byKeyA, byKeyB = {}, {}
+    for _, l in ipairs(linesA) do byKeyA[l.key] = l end
+    for _, l in ipairs(linesB) do byKeyB[l.key] = l end
+    -- Gains, in B's order, each anchored to the last shared line
+    -- that precedes it in B (gains before any shared line lead).
+    local gainsAfter, gainsHead = {}, {}
+    local lastShared = nil
+    for _, b in ipairs(linesB) do
+        if byKeyA[b.key] then
+            lastShared = b.key
+        else
+            local delta, deltaKind = RowDelta("gained", nil, b)
+            local row = { left = nil, right = b, kind = "gained",
+                delta = delta, deltaKind = deltaKind }
+            if lastShared then
+                gainsAfter[lastShared] = gainsAfter[lastShared] or {}
+                gainsAfter[lastShared][#gainsAfter[lastShared] + 1] = row
+            else
+                gainsHead[#gainsHead + 1] = row
+            end
+        end
+    end
+    local rows = {}
+    for _, r in ipairs(gainsHead) do rows[#rows + 1] = r end
+    for _, a in ipairs(linesA) do
+        local b = byKeyB[a.key]
+        local row
+        if b and a.text == b.text then
+            row = { left = a, right = b, kind = "same" }
+        elseif b then
+            local delta, deltaKind = RowDelta("changed", a, b)
+            row = { left = a, right = b, kind = "changed",
+                delta = delta, deltaKind = deltaKind }
+        else
+            local delta, deltaKind = RowDelta("lost", a, nil)
+            row = { left = a, right = nil, kind = "lost",
+                delta = delta, deltaKind = deltaKind }
+        end
+        rows[#rows + 1] = row
+        local anchored = gainsAfter[a.key]
+        if anchored then
+            for _, r in ipairs(anchored) do rows[#rows + 1] = r end
+        end
+    end
+    return rows
 end
 
 -- The compare block between two panels, as display lines.
