@@ -1,4 +1,4 @@
-# Ideal Talent Comparison Helper — shipped defaults (as of 1.0.23)
+# Ideal Talent Comparison Helper — shipped defaults (as of 1.0.24)
 
 The defaults record owed under the house rule "Defaults are the product"
 (2026-12-19). Read from the code — Store.lua's DEFAULTS table and the

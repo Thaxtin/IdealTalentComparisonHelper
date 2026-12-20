@@ -358,9 +358,56 @@ local function EncodeIcyVeins(catalog, build)
     local indexOf = {}
     for i, node in ipairs(flat) do indexOf[node.ID] = i end
     local order = build.order
+    if order and #order > 0 then
+        -- Verify the carried order before trusting it (1.0.24): replay
+        -- it on a fresh build through the parser's own path —
+        -- TryAddPoint with EntryForAdd, the calls ParseIcyVeins makes —
+        -- and keep it only when the replay reproduces the build's rank
+        -- set exactly, the standard DeriveOrder applies to its own
+        -- output. A carried order is under no obligation to be a legal
+        -- placement sequence (the client's record of Thaxtin's live
+        -- build places every Demonology point before any Affliction
+        -- point, so its first Affliction placement is a row-3 talent
+        -- the replay refuses), and emitting one verbatim handed out a
+        -- link ITCH's own importer refused. On any doubt — a refusal,
+        -- or a replayed set that differs (a stale or partial order) —
+        -- the encoder derives instead, like every other path. The
+        -- build itself is never mutated; the replay runs on a scratch.
+        local trial = Model.NewBuild(build.label, build.source)
+        local clean = true
+        for _, nodeID in ipairs(order) do
+            local node = catalog.nodes[nodeID]
+            if not node or not Model.TryAddPoint(catalog, trial, nodeID,
+                Model.EntryForAdd(trial, node)) then
+                clean = false
+                break
+            end
+        end
+        if clean then
+            for nodeID, want in pairs(build.nodes) do
+                local have = trial.nodes[nodeID]
+                if not have or have.rank ~= want.rank or have.entry ~= want.entry then
+                    clean = false
+                    break
+                end
+            end
+        end
+        if clean then
+            for nodeID in pairs(trial.nodes) do
+                if not build.nodes[nodeID] then clean = false break end
+            end
+        end
+        if not clean then order = nil end
+    end
     if not order or #order == 0 then
         order = Model.DeriveOrder(catalog, build)
-        if not order then return nil, "this build's points can't be placed in any legal order" end
+        -- An empty order after derivation is the zero-point build:
+        -- the format's string for it is a bare "#tc-", which the
+        -- parser's hash gate cannot read back — so the encoder
+        -- declines it too, rather than emit a string ITCH refuses.
+        if not order or #order == 0 then
+            return nil, "this build's points can't be placed in any legal order"
+        end
     end
     local chars = {}
     for _, nodeID in ipairs(order) do

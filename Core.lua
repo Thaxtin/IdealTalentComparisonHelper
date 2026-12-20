@@ -66,6 +66,13 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.24",
+        lines = {
+            "The Icy Veins export checks its own link now. Before ITCH hands you an Icy Veins link, it plays the build's points back through the tree's rules — the same check the importer makes — so a link ITCH makes is a link ITCH, and the site, can always read back.",
+            "If a build's recorded order wouldn't pass that check — a live build's own record can read that way — ITCH writes the points in an order the tree accepts instead. The talents and ranks in the link never change, only the order they are written in; builds that already exported fine produce exactly the link they did before.",
+        },
+    },
+    {
         version = "1.0.23",
         lines = {
             "Each talent tree wears a nameplate now. The tree's name stands centred on a dark plate in a colour of its own, with the points you have in that tree beside it — and the count changes as you add and remove points, on both tabs.",
