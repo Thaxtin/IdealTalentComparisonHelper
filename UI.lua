@@ -371,7 +371,7 @@ function Panel.new(parent, kind, side, x, y, column)
     end
     p.liveBtn = PB("Live", function(self) UI.LoadLiveInto(self) end,
         "Load your live build into this panel.")
-    p.copyBtn = PB(side == "left" and "Copy ▸" or "◂ Copy", function(self)
+    p.copyBtn = PB(side == "left" and "Copy >" or "< Copy", function(self)
         local other = UI.GetOtherPanel(self)
         if other and self.build then
             other:SetBuild(Model.Clone(self.build), "sandbox")
@@ -710,11 +710,37 @@ function Panel:RenderTree()
     local tileSize = 40
     self.cellW, self.cellH, self.tileSize = cellW, cellH, tileSize
 
+    -- The groups stand apart (1.0.22 — Thaxtin's live pass on
+    -- 1.0.21: "the talent trees can be separated a tad so they
+    -- look like 3 separate trees there is room… can be
+    -- separated quite a bit actually"). The slots are packed
+    -- first at the 10px floor gap; whatever region width the
+    -- packed slots leave over — the Warlock tree's 48px, sat
+    -- unused at the region's right edge — is spent evenly
+    -- into the inter-group gaps, so the last group lands
+    -- flush with the region's right edge and the boundary
+    -- between trees reads wider than the spacing inside one.
+    -- Legacy's twelve columns fill the region exactly: slack
+    -- zero, its gaps stay at the floor. Nothing inside a slot
+    -- changes — tiles, labels and connectors all derive from
+    -- groupX and the slot width, so they follow by
+    -- construction.
+    local nGroups = #catalog.groups
+    local packedW = 0
+    for gi in ipairs(catalog.groups) do
+        packedW = packedW + (groupCols[gi] or 0) * cellW
+    end
+    if nGroups > 1 then packedW = packedW + 10 * (nGroups - 1) end
+    local groupGap = 10
+    if nGroups > 1 then
+        local slack = region:GetWidth() - packedW
+        if slack > 0 then groupGap = 10 + slack / (nGroups - 1) end
+    end
     local groupX = {}
     local x = 0
     for gi in ipairs(catalog.groups) do
         groupX[gi] = x
-        x = x + (groupCols[gi] or 0) * cellW + 10
+        x = x + (groupCols[gi] or 0) * cellW + groupGap
     end
 
     -- The placement itself: a node's centre in region
@@ -1613,10 +1639,10 @@ function UI.RefreshBand(kind)
     -- works, from what that panel holds now, the arrow
     -- pointing at its panel.
     if page.colLeftCaption then
-        page.colLeftCaption:SetText("◂ " .. BandPanelName(a, "Left panel"))
+        page.colLeftCaption:SetText("< " .. BandPanelName(a, "Left panel"))
     end
     if page.colRightCaption then
-        page.colRightCaption:SetText(BandPanelName(b, "Right panel") .. " ▸")
+        page.colRightCaption:SetText(BandPanelName(b, "Right panel") .. " >")
     end
     local rows
     -- b.catalog joins the not-ready condition in 1.0.19: a
@@ -2098,8 +2124,8 @@ local function BuildPanelPage(kind, withLevel)
     page.left = Panel.new(pageFrame, kind, "left", 10, -76, page.leftColumn)
     page.right = Panel.new(pageFrame, kind, "right",
         PAGE_W - PANEL_W - 10, -76, page.rightColumn)
-    page.colLeftCaption:SetText("◂ " .. BandPanelName(page.left, "Left panel"))
-    page.colRightCaption:SetText(BandPanelName(page.right, "Right panel") .. " ▸")
+    page.colLeftCaption:SetText("< " .. BandPanelName(page.left, "Left panel"))
+    page.colRightCaption:SetText(BandPanelName(page.right, "Right panel") .. " >")
 
     -- The summary band (1.0.17): heading row + the three-column
     -- scroll band under the panels. The column headings are
@@ -2121,8 +2147,18 @@ local function BuildPanelPage(kind, withLevel)
     page.bandMidTitle:SetJustifyH("CENTER")
     page.bandRightTitle = MakeLabel(pageFrame, "",
         PAGE_W - PANEL_W - 10, -BANDHEAD_Y, nil, true)
+    -- Expand stays inside its own row (1.0.22 — Thaxtin's
+    -- live pass on 1.0.21: the band scrollbar's head sat on
+    -- the button's right end). The heading-row zone runs
+    -- from the panels' bottom to the band's top; anchored
+    -- off BANDHEAD_Y the 22-tall button dipped 4px past the
+    -- band's top edge, into the scrollbar head's corner. The
+    -- anchor now derives from BAND_Y — band top less the
+    -- button's height less 2 — so the code states the
+    -- relation: the button ends 2px before the band begins,
+    -- in both states (SetBandExpanded never moves either).
     page.expandBtn = MakeButton(pageFrame, "Expand", 64,
-        PAGE_W - 74, -BANDHEAD_Y - 2, function()
+        PAGE_W - 74, -(BAND_Y - 22 - 2), function()
             UI.SetBandExpanded(page, not page.expanded)
         end, "Grow the summary band taller, to read more lines at once. The trees keep their size.")
     -- The band's first height comes off the window the screen

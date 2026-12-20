@@ -1,5 +1,13 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.22
+
+The direction arrows are plain > and < again. The middle strip's column headings and Copy buttons used triangle characters the game's font cannot draw, so they showed as hollow boxes; they now use the plain arrow characters, which render everywhere.
+
+The three talent trees stand apart now. Each tree used to be packed against the next with barely more space between them than between the talents inside one, and the leftover room sat unused at the right; the trees now spread into that room, with clear gaps between them, so each reads as its own tree. The Legacy trees are unchanged — they already fill their space exactly, with no room to spare.
+
+The Expand button no longer sits under the summary scrollbar. The band's scrollbar used to start on top of the button's corner; the button now sits wholly inside its own row, clear of the bar in both the standing and expanded views.
+
 ## 1.0.21
 
 The guide sentence no longer runs into the search box. On the Legacy page a long guide sentence used to run right through the search box; it now wraps inside its own space, clear of the box, and nothing is hidden.
