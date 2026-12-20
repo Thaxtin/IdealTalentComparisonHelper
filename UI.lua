@@ -334,67 +334,141 @@ end
 -- frame shape — not the tile plus a label line under it.
 local CELL_W, CELL_H = 52, 48
 
--- Tooltip layering (1.0.12 — Thaxtin's live catch on 1.0.11:
--- "tooltips behind the panel", both trees). The twins' panels
--- wear TOOLTIP strata / level 100 against Forever's nameplates,
--- but neither twin ever shows GameTooltip over its panel: IRS
--- puts its own frames at panel level +100/+110 for anything that
--- must draw over the panel (Options.lua menus at 200/210), and
--- IDLE's rows use its own hover frame. ITCH's node tooltips ARE
--- GameTooltip, and at its resting level it renders UNDER a
--- level-100 TOOLTIP panel — the 1.0.11 comment claiming it
--- "renders above the panel in practice" was wrong, live-proven.
--- So ITCH borrows the twins' offset: while one of its node
--- tooltips is up, GameTooltip sits at panel level + 100 (IRS's
--- menu level); on hide, whatever level/strata it had is
--- restored, so the rest of the game's tooltips are untouched.
-function UI.RaiseGameTooltip()
-    if UI._tipSaved or not GameTooltip then return end
-    UI._tipSaved = {
-        level = GameTooltip:GetFrameLevel(),
-        strata = GameTooltip:GetFrameStrata(),
-    }
-    GameTooltip:SetFrameStrata("TOOLTIP")
+-- Node tooltip (1.0.14 — Thaxtin's live catch on 1.0.12/1.0.13:
+-- "tooltips still behind the panel"). 1.0.12 raised GameTooltip
+-- above the panel while ITCH showed it, and the bench certified
+-- the raise — but live, the client re-levels GameTooltip when it
+-- shows, so the raise never held and the tooltips stayed behind
+-- the panel. The harness stub had modelled the level as sticky —
+-- it kept whatever the code last set, which is the one thing the
+-- real client does not do with GameTooltip. The stub lesson
+-- again: a stub that models the code's assumption instead of the
+-- client's behaviour certifies the assumption.
+--
+-- So ITCH stops borrowing the game's tooltip and draws its own,
+-- on the family's proven construction. Neither twin ever shows
+-- GameTooltip over its panel: IRS draws its own frames at panel
+-- level + 100 with an opaque underlay one level below
+-- (Options.lua's menus at 200 over a panel at 100, underlay at
+-- 199 — the DialogBox background textures carry baked-in alpha
+-- on this client, so a textured backdrop alone is never fully
+-- opaque), and IDLE's rows use its own hover frame the same way.
+-- ITCH's node tooltip is that shape: a BackdropTemplate frame in
+-- the panel's strata at panel level + 100, an opaque WHITE8X8
+-- underlay at + 99, shown on tile enter and hidden on tile
+-- leave, anchored beside the hovered tile and clamped to the
+-- screen. It never takes the mouse, so drifting onto it can
+-- never fire the tile's leave and flicker. The CONTENT is what
+-- TileTooltip has always composed — name, rank, the node's own
+-- summary lines, the click hints — same words, same order, same
+-- colours; only the canvas changed.
+local TIP_W, TIP_PAD = 260, 10
+local nodeTip, nodeTipUnderlay = nil, nil
+local nodeTipText = {} -- pooled FontStrings, one per line
+
+local function BuildNodeTip()
+    if nodeTip then return nodeTip end
     local base = UI.frame and UI.frame:GetFrameLevel() or 100
-    GameTooltip:SetFrameLevel(base + 100)
+    local strata = UI.frame and UI.frame:GetFrameStrata() or "TOOLTIP"
+    local tip = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    tip:SetFrameStrata(strata)
+    tip:SetFrameLevel(base + 100)
+    tip:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 32, edgeSize = 32,
+        insets = { left = 8, right = 8, top = 8, bottom = 8 },
+    })
+    tip:SetClampedToScreen(true)
+    tip:EnableMouse(false)
+    tip:Hide()
+    -- IRS's opaque underlay, one level below the frame it serves,
+    -- shown and hidden in lockstep with it.
+    local under = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    under:SetFrameStrata(strata)
+    under:SetFrameLevel(base + 99)
+    under:SetAllPoints(tip)
+    under:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
+    under:SetBackdropColor(0.02, 0.02, 0.02, 1.0)
+    under:EnableMouse(false)
+    under:Hide()
+    nodeTip, nodeTipUnderlay = tip, under
+    UI.nodeTip, UI.nodeTipUnderlay = tip, under
+    return tip
 end
 
-function UI.HideGameTooltip()
-    if GameTooltip then GameTooltip:Hide() end
-    local saved = UI._tipSaved
-    if saved and GameTooltip then
-        GameTooltip:SetFrameStrata(saved.strata)
-        GameTooltip:SetFrameLevel(saved.level)
+function UI.HideNodeTip()
+    if nodeTip then nodeTip:Hide() end
+    if nodeTipUnderlay then nodeTipUnderlay:Hide() end
+end
+
+local function TipLine(i, text, r, g, b)
+    local fs = nodeTipText[i]
+    if not fs then
+        fs = nodeTip:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(true)
+        nodeTipText[i] = fs
     end
-    UI._tipSaved = nil
+    fs:SetText(text)
+    fs:SetTextColor(r, g, b)
+    return fs
 end
 
 local function TileTooltip(panel, node)
     return function(self)
+        local tip = BuildNodeTip()
         local build = panel.build
         local pick = build and build.nodes[node.ID]
         local rank = pick and pick.rank or 0
         local entry = pick and node.entryByID[pick.entry] or node.entries[1]
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        UI.RaiseGameTooltip()
-        GameTooltip:AddLine((entry and entry.name) or "Talent")
-        GameTooltip:AddLine(string.format("Rank %d/%d", rank,
-            (entry and entry.maxRanks) or node.maxRanks or 0), 1, 1, 1)
-        -- This node's own summary lines, from the panel's build.
+        -- The lines, composed exactly as the GameTooltip version
+        -- composed them: name (landmark gold), rank, this node's
+        -- own summary lines from the panel's build, then the
+        -- click hints on an editable panel (with the choice hint
+        -- on a multi-entry node).
+        local lines = {}
+        lines[#lines + 1] = { (entry and entry.name) or "Talent",
+            GOLD[1], GOLD[2], GOLD[3] }
+        lines[#lines + 1] = { string.format("Rank %d/%d", rank,
+            (entry and entry.maxRanks) or node.maxRanks or 0), 1, 1, 1 }
         if build and rank > 0 then
             local one = Model.NewBuild("x", "sandbox")
             one.nodes[node.ID] = { entry = pick.entry, rank = rank }
             for _, line in ipairs(Summary.BuildLines(panel.catalog, one)) do
-                GameTooltip:AddLine(line.text, 0.9, 0.9, 0.9, true)
+                lines[#lines + 1] = { line.text, 0.9, 0.9, 0.9 }
             end
         end
         if panel:IsEditable() then
-            GameTooltip:AddLine("Left-click: add a point · Right-click: remove", 0.7, 0.7, 0.7)
+            lines[#lines + 1] = { "Left-click: add a point · Right-click: remove", 0.7, 0.7, 0.7 }
             if #node.entries > 1 then
-                GameTooltip:AddLine("Shift-click: switch the choice", 0.7, 0.7, 0.7)
+                lines[#lines + 1] = { "Shift-click: switch the choice", 0.7, 0.7, 0.7 }
             end
         end
-        GameTooltip:Show()
+        local y = TIP_PAD
+        for i, L in ipairs(lines) do
+            local fs = TipLine(i, L[1], L[2], L[3], L[4])
+            fs:ClearAllPoints()
+            fs:SetWidth(TIP_W - 2 * TIP_PAD)
+            fs:SetPoint("TOPLEFT", tip, "TOPLEFT", TIP_PAD, -y)
+            fs:Show()
+            y = y + (fs:GetStringHeight() or 12)
+        end
+        for i = #lines + 1, #nodeTipText do nodeTipText[i]:Hide() end
+        tip:SetSize(TIP_W, y + TIP_PAD)
+        -- Beside the hovered tile: a left panel's tooltip opens to
+        -- the tile's right, a right panel's to its left, so it
+        -- never covers the tile it describes and never leaves the
+        -- window; SetClampedToScreen keeps it on the screen
+        -- itself.
+        tip:ClearAllPoints()
+        if panel.side == "left" then
+            tip:SetPoint("TOPLEFT", self, "TOPLEFT", self:GetWidth() + 6, 0)
+        else
+            tip:SetPoint("TOPLEFT", self, "TOPLEFT", -(TIP_W + 6), 0)
+        end
+        nodeTipUnderlay:Show()
+        tip:Show()
     end
 end
 
@@ -522,7 +596,7 @@ function Panel:RenderTree()
         hl:Hide()
         tile.highlight = hl
         tile:SetScript("OnEnter", TileTooltip(self, node))
-        tile:SetScript("OnLeave", function() UI.HideGameTooltip() end)
+        tile:SetScript("OnLeave", function() UI.HideNodeTip() end)
         local panel = self
         tile:SetScript("OnClick", function(_, button)
             panel:OnTileClick(node, button)
@@ -1491,9 +1565,11 @@ function UI.Build()
     -- TOOLTIP strata at frame level 100 sits above the nameplates.
     -- (The 1.0.11 tail of this comment — GameTooltip "still renders
     -- above the panel in practice" — was wrong, live-proven on
-    -- 1.0.11: node tooltips rendered UNDER the panel. 1.0.12
-    -- raises GameTooltip above the panel while ITCH shows it;
-    -- see UI.RaiseGameTooltip.)
+    -- 1.0.11: node tooltips rendered UNDER the panel. 1.0.12's
+    -- raise of GameTooltip did not hold live either — the client
+    -- re-levels it on show — so 1.0.14 draws ITCH's own node
+    -- tooltip frame at panel level + 100; see the node tooltip
+    -- construction above RenderTree.)
     f:SetFrameStrata("TOOLTIP")
     f:SetToplevel(true)
     f:SetFrameLevel(100)

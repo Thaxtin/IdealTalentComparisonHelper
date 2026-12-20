@@ -1,5 +1,9 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.14
+
+Hovering a talent or a Legacy perk now shows its tooltip on a small panel of the addon's own that always draws on top of the window — its name, its rank and what it does, readable over the panel instead of hidden behind it.
+
 ## 1.0.13
 
 Each summary line now shows the talent's picture beside it — the same icon the tree shows — so you can match a line to its talent at a glance, on the Talents and Legacy tabs alike.
