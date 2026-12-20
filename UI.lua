@@ -334,57 +334,75 @@ end
 -- frame shape — not the tile plus a label line under it.
 local CELL_W, CELL_H = 52, 48
 
--- Node tooltip (1.0.14 — Thaxtin's live catch on 1.0.12/1.0.13:
--- "tooltips still behind the panel"). 1.0.12 raised GameTooltip
--- above the panel while ITCH showed it, and the bench certified
--- the raise — but live, the client re-levels GameTooltip when it
--- shows, so the raise never held and the tooltips stayed behind
--- the panel. The harness stub had modelled the level as sticky —
--- it kept whatever the code last set, which is the one thing the
--- real client does not do with GameTooltip. The stub lesson
--- again: a stub that models the code's assumption instead of the
--- client's behaviour certifies the assumption.
+-- Node tooltip (1.0.14–1.0.16 — Thaxtin's live catches, three
+-- builds running: "tooltips still behind the panel").
+-- 1.0.12 raised GameTooltip above the panel while ITCH showed
+-- it, and the bench certified the raise — but live, the client
+-- re-levels GameTooltip when it shows, so the raise never held
+-- and the tooltips stayed behind the panel. The harness stub
+-- had modelled the level as sticky — it kept whatever the code
+-- last set, which is the one thing the real client does not do
+-- with GameTooltip. The stub lesson again: a stub that models
+-- the code's assumption instead of the client's behaviour
+-- certifies the assumption.
 --
--- So ITCH stops borrowing the game's tooltip and draws its own,
--- on the family's proven construction. Neither twin ever shows
--- GameTooltip over its panel: IRS draws its own frames at panel
--- level + 100 with an opaque underlay one level below
--- (Options.lua's menus at 200 over a panel at 100, underlay at
--- 199 — the DialogBox background textures carry baked-in alpha
--- on this client, so a textured backdrop alone is never fully
--- opaque), and IDLE's rows use its own hover frame the same way.
--- ITCH's node tooltip is that shape: a BackdropTemplate frame in
--- the panel's strata at panel level + 100, an opaque WHITE8X8
--- underlay at + 99, shown on tile enter and hidden on tile
+-- 1.0.14 stopped borrowing the game's tooltip and drew ITCH's
+-- own frame — but parented it to the SCREEN (UIParent) at the
+-- panel's level + 100, and live it still went behind. 1.0.15
+-- re-asserted that offset from the panel's current level on
+-- every hover, on the theory that the panel's level climbs as
+-- it is clicked and dragged; live, behind again.
+--
+-- The Lab then measured the client instead of the desk
+-- theorising about it (IPROBE draw-order probe, run live on
+-- 1.0.15: FINDINGS-2026-12-20-itch-draworder.md). The
+-- verdict: PARENTAGE is the gate. A frame parented to the
+-- screen renders above the panel's bare backdrop at best —
+-- the panel's CHILDREN cover it at any strata and any level
+-- (the probe's screen-parented frame at level 1100 still
+-- passed under the panel's buttons). A frame parented to the
+-- panel enters the panel's own layer stack, where its level
+-- relative to the panel's orders it against the panel's
+-- content: the probe's panel child at + 10 sat on top of
+-- everything. And the panel's own level never moved — 100
+-- before the drag and 100 after — so 1.0.15's premise was
+-- disproven by measurement, and its per-hover re-assert is
+-- removed whole in this build. Every failed construction was
+-- screen-parented; that, and nothing else, was the fault.
+--
+-- So the tooltip is a CHILD OF THE PANEL (UI.frame) — the
+-- probe's proven shape. Its strata is inherited from the
+-- panel and is never set on either frame. Its level is set
+-- once, at build, as a PANEL-RELATIVE offset: + 100 for the
+-- tooltip, + 99 for its opaque WHITE8X8 underlay one level
+-- below (the DialogBox background textures carry baked-in
+-- alpha on this client, so a textured backdrop alone is
+-- never fully opaque). As a child, the frame's level competes
+-- inside the panel's stack, and + 100 clears every child the
+-- tooltip can overlap, with headroom to spare — the probe
+-- needed only + 10. Shown on tile enter and hidden on tile
 -- leave, anchored beside the hovered tile and clamped to the
 -- screen. It never takes the mouse, so drifting onto it can
--- never fire the tile's leave and flicker.
---
--- 1.0.15 — the offset is RE-ASSERTED on every hover, not set
--- once at build. 1.0.14 measured the panel's level when the
--- tooltip frame was first built and cached the + 100 against
--- it; live, the client raises the panel inside its strata
--- through ordinary clicking and dragging, so the panel climbed
--- past the frozen offset and the tooltip went behind the panel
--- again (Thaxtin's live catch on 1.0.14: "tooltips still
--- behind pane"). The values BuildNodeTip sets are only the
--- initial ones; the mechanism is the re-assert in the hover
--- handler below, which reads the panel's strata and level as
--- they stand at that moment, every time, before the show. The
--- CONTENT is what
--- TileTooltip has always composed — name, rank, the node's own
--- summary lines, the click hints — same words, same order, same
--- colours; only the canvas changed.
+-- never fire the tile's leave and flicker. The CONTENT is
+-- what TileTooltip has always composed — name, rank, the
+-- node's own summary lines, the click hints — same words,
+-- same order, same colours; only the canvas changed, and now
+-- its parent.
 local TIP_W, TIP_PAD = 260, 10
 local nodeTip, nodeTipUnderlay = nil, nil
 local nodeTipText = {} -- pooled FontStrings, one per line
 
 local function BuildNodeTip()
     if nodeTip then return nodeTip end
+    -- Parented to the panel itself (1.0.16): inside the
+    -- panel's own layer stack, the level set here is a
+    -- panel-relative offset — read from the panel once, at
+    -- build, and never re-asserted (the panel's level does
+    -- not move; the probe read 100 before and after a drag).
+    -- The strata is the panel's by inheritance; neither frame
+    -- ever sets its own.
     local base = UI.frame and UI.frame:GetFrameLevel() or 100
-    local strata = UI.frame and UI.frame:GetFrameStrata() or "TOOLTIP"
-    local tip = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    tip:SetFrameStrata(strata)
+    local tip = CreateFrame("Frame", nil, UI.frame, "BackdropTemplate")
     tip:SetFrameLevel(base + 100)
     tip:SetBackdrop({
         bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
@@ -397,8 +415,7 @@ local function BuildNodeTip()
     tip:Hide()
     -- IRS's opaque underlay, one level below the frame it serves,
     -- shown and hidden in lockstep with it.
-    local under = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    under:SetFrameStrata(strata)
+    local under = CreateFrame("Frame", nil, UI.frame, "BackdropTemplate")
     under:SetFrameLevel(base + 99)
     under:SetAllPoints(tip)
     under:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
@@ -480,19 +497,6 @@ local function TileTooltip(panel, node)
         else
             tip:SetPoint("TOPLEFT", self, "TOPLEFT", -(TIP_W + 6), 0)
         end
-        -- Re-assert the layering from the panel's CURRENT values
-        -- before every show (1.0.15): the client raises the
-        -- panel inside its strata as it is clicked and dragged,
-        -- so an offset measured once at build time goes stale
-        -- and the panel climbs past it. Reading the panel now,
-        -- on every hover without exception, is the mechanism;
-        -- BuildNodeTip's settings are only the initial values.
-        local base = UI.frame and UI.frame:GetFrameLevel() or 100
-        local strata = UI.frame and UI.frame:GetFrameStrata() or "TOOLTIP"
-        tip:SetFrameStrata(strata)
-        tip:SetFrameLevel(base + 100)
-        nodeTipUnderlay:SetFrameStrata(strata)
-        nodeTipUnderlay:SetFrameLevel(base + 99)
         nodeTipUnderlay:Show()
         tip:Show()
     end

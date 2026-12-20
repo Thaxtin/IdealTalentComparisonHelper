@@ -66,6 +66,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.16",
+        lines = {
+            "The tooltip that appears when you hover a talent or a Legacy perk is now part of the window itself, so it always draws on top of the window.",
+        },
+    },
+    {
         version = "1.0.15",
         lines = {
             "The tooltip that appears when you hover a talent or a Legacy perk now re-checks the window's height every time it appears, so it always draws on top of the window.",
