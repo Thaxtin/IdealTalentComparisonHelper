@@ -66,6 +66,13 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.19",
+        lines = {
+            "Both talent trees draw whole again. A fault in the lines drawn between the talents stopped the window mid-draw, so the second panel's tree and the summary under the panels never appeared. The lines are drawn the way the game allows now, and the window finishes its draw every time — both trees, their connections, and the summary below.",
+            "Copying a build into a panel that has nothing loaded yet no longer raises an error.",
+        },
+    },
+    {
         version = "1.0.18",
         lines = {
             "The window stands taller, and the summary under the trees shows more of its lines at a glance. Pressing Expand grows the whole window taller still — the trees stay exactly where they were, fully visible, and the summary gets the new room below them. Collapse puts everything back the way it was.",

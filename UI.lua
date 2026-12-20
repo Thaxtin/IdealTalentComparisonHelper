@@ -741,8 +741,16 @@ function Panel:RenderTree()
     -- edge in the catalogue — the edges the Adapter already
     -- reads with every node, stored on the parent pointing at
     -- the child in the probe-settled shape; no new game reads,
-    -- no new data. The lines ride the region's LOW layer, under
-    -- the tiles. A path the build has spent points along —
+    -- no new data. The lines ride the region's BORDER draw
+    -- layer, under the tiles. (1.0.19: 1.0.18 wrote "LOW" here
+    -- — a frame-strata name in a draw-layer slot; the client
+    -- validates the layer against the closed draw-layer set
+    -- {BACKGROUND, BORDER, ARTWORK, OVERLAY, HIGHLIGHT} and
+    -- threw on every refresh, aborting the render mid-loop.
+    -- BORDER is the "one layer up" from BACKGROUND the 1.0.18
+    -- brief wanted, in the vocabulary the slot speaks. See
+    -- FIX-1019-DESKCHECK.md.) A path the build has spent
+    -- points along —
     -- parent and child both held — draws brighter than an
     -- unspent path (the mock's item 11). 1.0.18 makes them read
     -- at a glance (Thaxtin's live pass: the 2px lines on the
@@ -755,7 +763,7 @@ function Panel:RenderTree()
         for _, edge in ipairs(node.edges) do
             local a, b = tileCenter[nodeID], tileCenter[edge.target]
             if a and b then
-                local tex = region:CreateTexture(nil, "LOW")
+                local tex = region:CreateTexture(nil, "BORDER")
                 local dx, dy = b.x - a.x, b.y - a.y
                 local len = math.sqrt(dx * dx + dy * dy)
                 tex:SetTexture("Interface\\Buttons\\WHITE8x8")
@@ -875,7 +883,17 @@ function Panel:Refresh()
     }
     self.titleLabel:SetText(self.build.label or "")
     local placed = Model.PointsPlaced(self.build)
-    local split = Model.SplitString(self.build, self.catalog)
+    -- A panel can hold a build with no catalogue when a load
+    -- aborted mid-sequence (1.0.19: the state the connector
+    -- throw left the right panel in — Copy then walked this
+    -- Refresh into Model.Split with a nil catalogue and threw
+    -- in turn). The split renders empty instead of throwing:
+    -- the same precondition ImportInto guards explicitly, and
+    -- RenderTree below already guards it the same way.
+    local split = ""
+    if self.catalog then
+        split = Model.SplitString(self.build, self.catalog)
+    end
     local orderNote = self.build.orderDerived and " · point order derived" or ""
     self.subLabel:SetText(string.format("%s · %d points placed · %s%s",
         srcNames[self.build.source] or self.build.source or "",
@@ -1427,7 +1445,12 @@ function UI.RefreshBand(kind)
     page.bandLeftTitle:SetText(BandPanelName(a, "Left panel") .. " — Summary")
     page.bandRightTitle:SetText(BandPanelName(b, "Right panel") .. " — Summary")
     local rows
-    if not a.build or not b.build or not a.catalog then
+    -- b.catalog joins the not-ready condition in 1.0.19: a
+    -- panel can hold a build with no catalogue (the post-abort
+    -- state Panel:Refresh's split guard now tolerates), and
+    -- BuildLines on a nil catalogue throws in Summary — the
+    -- band's own not-ready message is the honest render.
+    if not a.build or not b.build or not a.catalog or not b.catalog then
         rows = { { message = "Load builds into both panels to compare them." } }
     else
         local linesA = Summary.BuildLines(a.catalog, a.build)
