@@ -124,6 +124,17 @@ function Widget:GetRect()
     elseif p.point == "TOPLEFT" and p.relPoint == "CENTER" then
         left = (r.left + r.right) / 2 + p.x
         top = (r.top + r.bottom) / 2 - p.y
+    elseif p.point == "TOPLEFT" and p.relPoint == "TOPRIGHT" then
+        -- The guide bar's minimap tick anchors to the Auto
+        -- button's right edge, and its label to the tick's
+        -- (1.0.25, FIX-1025 §1b): the client's geometry for
+        -- the pair is the relative frame's right edge plus x,
+        -- its top less y. Modelled when §1b first needed it;
+        -- the only earlier users of the pair (the node
+        -- tooltip, the banner centre slice) assert no rect
+        -- through it, so the branch moves no standing row.
+        left = r.right + p.x
+        top = r.top - p.y
     else
         left = r.left + p.x
         top = r.top - p.y

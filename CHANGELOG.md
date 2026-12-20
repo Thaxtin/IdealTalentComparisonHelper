@@ -1,5 +1,17 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.25
+
+The Import and Export windows are laid out the way you asked: the working parts stand at the top, the explanation sits below them in a bigger, readable type — in Export, one format per line — and every one of the four windows is only as tall as what's in it. The Close button is gone; all four windows close from the X in the upper right, like the main window.
+
+The panel buttons are cut back to what each panel is for. The left panel — always your live build — carries Copy, Export and Save. The right panel carries Clear, Undo, Import, Export, Save and Load as its own buttons; the More menu is gone, and so are the Live buttons. The stacks sit centred in their columns, on the Legacy tab just the same.
+
+Following a build is Follow everywhere now: the button says Follow and Unfollow, and a plain line under it and Auto says what the two of them do, so nobody has to hover to find out.
+
+Copy your live build into the right panel and it lands as what it is — a sandbox copy of your live build — ready to plan in straight away. A build you saved under the suggested name shows that name once in its header, not twice.
+
+The next point ITCH points to wears a ring of light now — the game's own glow for the talent that can be taken next — and the talent's picture stays right there inside it, so you can see what it is, not just where.
+
 ## 1.0.24
 
 The Icy Veins export checks its own link now. Before ITCH hands you an Icy Veins link, it plays the build's points back through the tree's rules — the same check the importer makes — so a link ITCH makes is a link ITCH, and the site, can always read back.

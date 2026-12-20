@@ -172,15 +172,24 @@ local STATE_HEX = {
     imported = "e86a7d", saved = "e8ddc0",
 }
 
--- The transfer boxes' explanations (1.0.23, FIX-1023 §1d — the
--- brief's exact text, HQ-gated). Each block stands in both
--- popups' shared seat under the title; the note under the box
--- keeps its reporting jobs. The block explains; the note
--- reports.
+-- The transfer boxes' explanations (1.0.23, FIX-1023 §1d —
+-- HQ-gated text; 1.0.25, FIX-1025 §1a: the blocks move BELOW
+-- the working parts at GameFontNormal, and the export block
+-- is line-broken — one format per line, the five entries
+-- reading as the list the five buttons offer. The only
+-- wording movements from the 1.0.23 block are the ones the
+-- brief flags: the three link formats' shared "each make"
+-- drops per site line, "is" drops on the Game string and
+-- ITCH string lines, and the Game string's inner dash
+-- becomes a comma; the intro and closing paragraphs stand
+-- unchanged. The import block's text does not move at all.)
+-- The block explains; the note reports.
 local EXPORT_BLOCK = "This is this panel's build, written out so you can share it or keep it.\n\n"
-    .. "Wowhead, Icy Veins and Mobalytics each make a link that opens this build on that site. "
-    .. "Game string is the game's own format — the one the game's screens use. "
-    .. "ITCH string is ITCH's own, and it carries the build's name with it.\n\n"
+    .. "Wowhead — a link that opens this build on that site.\n"
+    .. "Icy Veins — a link that opens this build on that site.\n"
+    .. "Mobalytics — a link that opens this build on that site.\n"
+    .. "Game string — the game's own format, the one the game's screens use.\n"
+    .. "ITCH string — ITCH's own, and it carries the build's name with it.\n\n"
     .. "Pick a format, copy the whole text, and paste it where you want it: into a browser to see the build, "
     .. "into a note to keep it, or into ITCH's Import box — on any character — to bring the build back in."
 local IMPORT_BLOCK = "Paste a build here and it lands in this panel.\n\n"
@@ -188,6 +197,18 @@ local IMPORT_BLOCK = "Paste a build here and it lands in this panel.\n\n"
     .. "the game's own build string from the game's talent screens, or an ITCH string from ITCH's Export box.\n\n"
     .. "Paste the whole thing, then press Import. A build that breaks the tree's rules is refused, "
     .. "and the reason is shown here."
+
+-- The guide bar's explanation line (1.0.25, FIX-1025 §1j —
+-- the brief's exact text, HQ-cleared; Thaxtin, live on
+-- 1.0.24: "gotta be honest though still dunno how auto
+-- works... or follow either"). Follow and Auto are the
+-- addon's two headline controls and were explained only in
+-- tooltips; this line stands in the bar under the controls,
+-- in the open, on both tabs, in every follow state. It must
+-- stand on ONE line at its font — the bar's growth derives
+-- from its measured height (see UI.Build), and a wrapped
+-- second line would break the geometry it funds.
+local GUIDE_EXPLAIN_TEXT = "Follow keeps one build as your target, and ITCH marks where its next point goes. Auto picks that target for you, from the build in front of you."
 
 UI.WIN_W, UI.WIN_H = WIN_W, WIN_H
 UI.PANEL_W, UI.PANEL_H = PANEL_W, PANEL_H
@@ -406,34 +427,49 @@ function Panel.new(parent, kind, side, x, y, column)
     p.titleLabel = MakeLabel(f, "", 10, -8, nil, true)
     p.subLabel = MakeLabel(f, "", 10, -26, "GameFontNormalSmall")
 
-    -- The five everyday buttons (1.0.17's set, unchanged) live
-    -- in the panel's COLUMN in the middle strip since 1.0.21
-    -- (Treatment B — Thaxtin's pick on the mock): BuildPanelPage
-    -- builds the two column frames in the strip between the
-    -- panels and hands each panel its column; the buttons are
-    -- created here exactly as before — same handlers, same
-    -- tooltips, same fields — parented to the column instead of
-    -- the panel frame, uniform 54 wide, first at column y -20
-    -- stepping -26. Copy's label states its direction with the
-    -- mock's triangles. Import / Export / Save / Load live
-    -- under More; the guide's Lock lives in the guide row.
-    local by = -20
-    local function PB(text, fn, tip)
-        local b = MakeButton(column, text, 54, 0, by, function() fn(p) end, tip)
-        by = by - 26
-        return b
-    end
-    p.liveBtn = PB("Live", function(self) UI.LoadLiveInto(self) end,
-        "Load your live build into this panel.")
-    p.copyBtn = PB(side == "left" and "Copy >" or "< Copy", function(self)
+    -- The panel buttons (1.0.25, FIX-1025 §1i — Thaxtin's
+    -- simplification, settled with him live on 1.0.24: "get
+    -- rid of live and any associated buttons altogether the
+    -- one on the left is always live", then precise: "on the
+    -- left you'd only need copy undo export and save... on
+    -- the right you'd just remove the live button itself
+    -- because the copy button would do it... you could also
+    -- get rid of the more and let all buttons breathe on
+    -- their own"; the settled package — HQ's recommendation,
+    -- his tap — takes the right panel's Copy and the left
+    -- panel's Undo out with them). The symmetry was the
+    -- complication: the left panel is the truth panel — it
+    -- always holds the live build and nothing seats into it —
+    -- and the right is the workbench, the only panel that
+    -- takes seatings and edits. So the Live buttons die on
+    -- both sides (a panel cannot load what it already always
+    -- is) and the More menu dies with them: Import, Export,
+    -- Save and Load stand as their own buttons. What stands:
+    -- LEFT: Copy, Export, Save. RIGHT: Clear, Undo, Import,
+    -- Export, Save, Load — the dead menu's own order, each
+    -- opener bound to the right panel. The right's Copy dies
+    -- because §1g leaves it one job — pushing a live-sourced
+    -- build across into the panel that must never hold one,
+    -- where the seat converts it anyway; the left's Undo dies
+    -- because its stack can never fill (Undo restores a
+    -- panel's own seatings and edits, and the left takes
+    -- neither). Clear and Undo keep their handlers and
+    -- tooltips verbatim — the 1.0.12 fix rides along. The
+    -- stacks stand in the same columns, uniform 54 wide at
+    -- the standing 26 pitch, but vertically centred: the
+    -- first button's offset derives from the stack's own
+    -- span, so the margin above the first button equals the
+    -- margin below the last. One construction, both tabs —
+    -- the Legacy tab takes the identical treatment.
+    local copyFn = function(self)
         local other = UI.GetOtherPanel(self)
         if other and self.build then
             other:SetBuild(Model.Clone(self.build), "sandbox")
             other.status = "Copied from the " .. self.side .. " panel."
             other:Refresh()
         end
-    end, "Copy this panel's build into the other panel.")
-    p.clearBtn = PB("Clear", function(self)
+    end
+    local clearFn = function(self)
         -- Clear empties the PANEL — it never touched the game's
         -- build, only what this pane displays. The old handler
         -- gated on IsEditable, which the live panel never is, so
@@ -448,11 +484,50 @@ function Panel.new(parent, kind, side, x, y, column)
             self.status = "Cleared."
             self:Refresh()
         end
-    end, "Empty this panel. Undo brings the build back.")
-    p.undoBtn = PB("Undo", function(self) self:Undo() end,
-        "Take back the last change in this panel.")
-    p.moreBtn = PB("More", function(self) UI.ToggleMoreMenu(self) end,
-        "Import, Export, Save and Load live here.")
+    end
+    local undoFn = function(self) self:Undo() end
+    local defs
+    if side == "left" then
+        defs = {
+            { field = "copyBtn", text = "Copy >", fn = copyFn,
+                tip = "Copy your live build into the right panel, as a sandbox copy you can plan in." },
+            { field = "exportBtn", text = "Export",
+                fn = function(self) UI.OpenExport(self) end,
+                tip = "Write your live build out to share or keep." },
+            { field = "saveBtn", text = "Save",
+                fn = function(self) UI.OpenSave(self) end,
+                tip = "Save your live build under a name." },
+        }
+    else
+        defs = {
+            { field = "clearBtn", text = "Clear", fn = clearFn,
+                tip = "Empty this panel. Undo brings the build back." },
+            { field = "undoBtn", text = "Undo", fn = undoFn,
+                tip = "Take back the last change in this panel." },
+            { field = "importBtn", text = "Import",
+                fn = function(self) UI.OpenImport(self) end,
+                tip = "Bring a build into this panel from a link or string." },
+            { field = "exportBtn", text = "Export",
+                fn = function(self) UI.OpenExport(self) end,
+                tip = "Write this panel's build out to share or keep." },
+            { field = "saveBtn", text = "Save",
+                fn = function(self) UI.OpenSave(self) end,
+                tip = "Save this panel's build under a name." },
+            { field = "loadBtn", text = "Load",
+                fn = function(self) UI.OpenLoad(self) end,
+                tip = "Load a saved build into this panel." },
+        }
+    end
+    local span = (#defs - 1) * 26 + 22
+    local by = -((PANEL_H - span) / 2)
+    local function PB(text, fn, tip)
+        local b = MakeButton(column, text, 54, 0, by, function() fn(p) end, tip)
+        by = by - 26
+        return b
+    end
+    for _, def in ipairs(defs) do
+        p[def.field] = PB(def.text, def.fn, def.tip)
+    end
 
     -- Tree region: its own frame at a fixed rect.
     p.treeRegion = MakeFrame(f, PANEL_W - 16, TREE_H, 8, -TREE_Y)
@@ -487,6 +562,32 @@ end
 
 function Panel:SetBuild(build, sourceIfNew)
     if sourceIfNew and build.source == nil then build.source = sourceIfNew end
+    -- The seat rule (1.0.25, FIX-1025 §1g — Thaxtin's live
+    -- catches on 1.0.24: a copy of his live build seated in
+    -- the right panel still wearing the name Live, read-only
+    -- there, with no road back short of /reload). A build
+    -- whose source is "live" may only ever be SEATED in the
+    -- left panel: when a live-sourced build would seat in
+    -- the right panel, the seat converts it to the sandbox
+    -- copy first load builds by hand — a clone with source
+    -- "sandbox" and the startup label for the panel's kind.
+    -- Enforcement at the seat, not at the buttons, because
+    -- the seat is the one point every path passes: the left
+    -- panel's Copy across and the right panel's Load and
+    -- Import seatings inherit the rule without knowing it
+    -- (§1i's cross-note: the Live-button path died with the
+    -- buttons). Builds of any other source keep their
+    -- identity whole; the left panel's seatings are
+    -- untouched; the follow target is not a seating and is
+    -- never converted.
+    if build.source == "live" and self.side == "right" then
+        local converted = Model.Clone(build)
+        converted.source = "sandbox"
+        converted.label = self.kind == "legacy"
+            and "Sandbox — copy of your live Legacy"
+            or "Sandbox — copy of your live build"
+        build = converted
+    end
     self.build = build
     self.undoStack = {}
     if self.isGuideTarget and not Guide.IsLocked(self.kind) then
@@ -908,12 +1009,57 @@ function Panel:RenderTree()
         rankText:SetPoint("BOTTOM", tile, "BOTTOM", 0, 1)
         rankText:SetWidth(tileSize)
         rankText:SetJustifyH("CENTER")
+        -- The rank text rides OVERLAY 2 (1.0.25, FIX-1025 §1h):
+        -- the template's arrangement, its SpendText above the
+        -- glow's base, so the next-point glow's pulse never
+        -- washes the rank at the tile's foot.
+        rankText:SetDrawLayer("OVERLAY", 2)
         tile.rankText = rankText
+        -- The guide's next-point marker (1.0.25, FIX-1025 §1h —
+        -- Thaxtin's live catch on 1.0.24: the old marker, the
+        -- action-button border art stretched over the whole
+        -- tile, wore as "a block instead of highlighting": its
+        -- centre blacked out the very icon it pointed at). The
+        -- marker is now the game's own glow for exactly this
+        -- meaning — the ClassTalents SelectableGlow: the atlas
+        -- talents-node-square-greenglow, ADD blend (bright at
+        -- its rim, dark at its centre, so over the icon it adds
+        -- next to nothing and the picture renders through),
+        -- centred on the tile and sized by the shared
+        -- template's proportion against its icon (62 over a
+        -- 36px icon), so the halo stands proud of the 40px tile
+        -- on every side. Its pulse is the SelectableGlow's own
+        -- register — a slow fade at a low cap (0.15), not the
+        -- shared template's full flash — built in code as the
+        -- search pulse is, playing while the marker is shown.
+        -- Drawn at OVERLAY 0, under the rank text's 2. That an
+        -- addon texture can SetAtlas this atlas on this client
+        -- is a NAMED LIVE-CHECK item (the brief's §3, first on
+        -- its list), as the search badge's was in 1.0.21.
         local hl = tile:CreateTexture(nil, "OVERLAY")
-        hl:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-        hl:SetAllPoints(tile)
+        hl:SetAtlas("talents-node-square-greenglow")
+        hl:SetBlendMode("ADD")
+        local glowSize = math.floor(tileSize * 62 / 36 + 0.5)
+        hl:SetSize(glowSize, glowSize)
+        hl:SetPoint("CENTER", tile, "CENTER", 0, 0)
+        hl:SetDrawLayer("OVERLAY", 0)
         hl:Hide()
         tile.highlight = hl
+        local hlPulse = hl:CreateAnimationGroup()
+        hlPulse:SetLooping("REPEAT")
+        local hlUp = hlPulse:CreateAnimation("Alpha")
+        hlUp:SetOrder(1)
+        hlUp:SetFromAlpha(0)
+        hlUp:SetToAlpha(0.15)
+        hlUp:SetDuration(1)
+        hlUp:SetSmoothing("OUT")
+        local hlDown = hlPulse:CreateAnimation("Alpha")
+        hlDown:SetOrder(2)
+        hlDown:SetFromAlpha(0.15)
+        hlDown:SetToAlpha(0)
+        hlDown:SetDuration(1)
+        hlDown:SetSmoothing("IN")
+        tile.highlightPulse = hlPulse
         -- The search badge (1.0.21 — SEARCH-PRESENTATION-STUDY:
         -- Thaxtin, from his screenshots of the game's own
         -- talent frame: search should light up "like standard
@@ -974,7 +1120,10 @@ function Panel:RenderTree()
             icon:SetVertexColor(0.35, 0.35, 0.35)
             icon:SetDesaturated(true)
         end
-        if nextNode == nodeID then hl:Show() end
+        if nextNode == nodeID then
+            hl:Show()
+            tile.highlightPulse:Play()
+        end
     end
 
     -- Connector lines (1.0.17 — Thaxtin, on the redesign mock:
@@ -1086,7 +1235,16 @@ function Panel:UpdateTile(node)
 end
 
 function Panel:OnTileClick(node, button)
-    if not self:IsEditable() then
+    -- The live-build refusal stands for the LEFT panel only
+    -- (1.0.25, FIX-1025 §1g): the seat rule at SetBuild means
+    -- the right panel never holds a live-sourced build — what
+    -- seats there converts to a sandbox copy at the seat — so
+    -- a right-panel click is an ordinary edit attempt judged
+    -- by the edit rules below, and this refusal can no longer
+    -- fire there. On the left it stands exactly as it did:
+    -- the live build is read, never edited, and the road to
+    -- planning is the Copy button.
+    if not self:IsEditable() and self.side == "left" then
         self.status = "That panel holds your live build — copy it to the other panel to plan changes."
         self:Refresh()
         return
@@ -1206,6 +1364,35 @@ function Panel:Refresh()
         firstSeg = ImportFirstSegment(self.build.label) or srcWord
     else
         firstSeg = self.build.label or srcWord
+        -- The doubled tail (1.0.25, FIX-1025 §1e — Thaxtin's
+        -- live pass on 1.0.24: the save accepted under its
+        -- suggested name printed the tail twice, once inside
+        -- the stored name and once appended by the
+        -- composition). The tail AutoName is about to append
+        -- for THIS build is recomputed — AutoName with an
+        -- empty first segment returns exactly the appended
+        -- part — and when the stored label ends with that
+        -- exact string, the first segment is the label minus
+        -- it: the composition appends it back, the header
+        -- equals the stored name, the tail stands once, and
+        -- the colour boundary falls where a bare-named save
+        -- of the same build already puts it. Recompute-and-
+        -- compare, not a suffix pattern: a pattern cannot
+        -- tell this build's tail from another build's and
+        -- would silently shorten a name a player chose. A
+        -- bare name, another build's tail, or an edited save
+        -- whose points no longer match its name stands whole
+        -- and gains the true tail, as the composition always
+        -- did. Stored names are never rewritten — the check
+        -- lives in the header composition only.
+        if self.catalog and type(self.build.label) == "string" then
+            local suffix = Model.AutoName(self.build, self.catalog, "")
+            if suffix ~= "" and #self.build.label > #suffix
+                and self.build.label:sub(-#suffix) == suffix then
+                firstSeg = self.build.label:sub(1,
+                    #self.build.label - #suffix)
+            end
+        end
     end
     if self.catalog then
         local composed = Model.AutoName(self.build, self.catalog, firstSeg)
@@ -1493,7 +1680,7 @@ function UI.LoadSaveInto(panel, name, asGuide)
     end
     if asGuide then
         Guide.Lock(panel.kind, build, "save \"" .. name .. "\"")
-        panel.status = "Save \"" .. name .. "\" locked as the build to follow."
+        panel.status = "Save \"" .. name .. "\" set as the build to follow."
     else
         panel:PushUndo()
         panel:SetBuild(build)
@@ -1546,72 +1733,13 @@ function UI.ToggleGuideFromBar(page)
     UI.RefreshAll(kind)
 end
 
--- ---------------------------------------------------------------------------
--- The More menu (1.0.17): Import / Export / Save / Load, one small
--- menu per panel, reached from the panel's More button. Built as
--- a child of the window frame — the parentage construction (the
--- SOP's standing note from the 2026-12-20 probe: a frame that
--- must draw over the panel is the panel's child) — with its
--- level set once at build as a panel-relative offset, strata
--- inherited and never set, exactly the node tooltip's shape.
--- Its entries are house-kit buttons. Nothing the entries do
--- changes: they call the same popup openers the old per-panel
--- buttons called.
--- ---------------------------------------------------------------------------
-local moreMenu = nil
-
-local function GetMoreMenu()
-    if moreMenu then return moreMenu end
-    local base = UI.frame and UI.frame:GetFrameLevel() or 100
-    local f = CreateFrame("Frame", nil, UI.frame, "BackdropTemplate")
-    f:SetFrameLevel(base + 100)
-    f:SetSize(132, 118)
-    f:SetBackdrop({
-        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-        tile = true, tileSize = 16, edgeSize = 16,
-        insets = { left = 4, right = 4, top = 4, bottom = 4 },
-    })
-    f:SetClampedToScreen(true)
-    f:Hide()
-    local m = { frame = f, panel = nil, buttons = {} }
-    local defs = {
-        { key = "import", label = "Import", open = function(p) UI.OpenImport(p) end },
-        { key = "export", label = "Export", open = function(p) UI.OpenExport(p) end },
-        { key = "save", label = "Save", open = function(p) UI.OpenSave(p) end },
-        { key = "load", label = "Load", open = function(p) UI.OpenLoad(p) end },
-    }
-    local y = -8
-    for _, def in ipairs(defs) do
-        local open = def.open
-        local b = MakeButton(f, def.label, 116, 8, y, function()
-            local p = m.panel
-            f:Hide()
-            if p then open(p) end
-        end)
-        m.buttons[def.key] = b
-        y = y - 26
-    end
-    moreMenu = m
-    UI.moreMenu = m
-    return m
-end
-
-function UI.ToggleMoreMenu(panel)
-    local m = GetMoreMenu()
-    if m.frame:IsShown() and m.panel == panel then
-        m.frame:Hide()
-        return
-    end
-    m.panel = panel
-    m.frame:ClearAllPoints()
-    m.frame:SetPoint("TOPLEFT", panel.moreBtn, "BOTTOMLEFT", 0, -4)
-    m.frame:Show()
-end
-
-function UI.HideMoreMenu()
-    if moreMenu then moreMenu.frame:Hide() end
-end
+-- The More menu (1.0.17–1.0.24) is REMOVED whole (1.0.25,
+-- FIX-1025 §1i): its four entries stand as the right panel's
+-- own buttons now, in the menu's order, bound to the right
+-- panel — see Panel.new. GetMoreMenu, ToggleMoreMenu and
+-- HideMoreMenu die with it, and with them FIX-1025's struck
+-- §1d (the menu's outside-click dismissal), whose subject no
+-- longer exists.
 
 function UI.RefreshGuide(kind)
     local page = UI.pages[kind]
@@ -1635,9 +1763,10 @@ function UI.RefreshGuideBar(kind)
     local st = UI.guideStatus[kind]
     local locked = Guide.IsLocked(kind)
     -- The state buttons carry the settled words (scope ledger
-    -- L42, restored by the redesign): Lock or Unlock by state,
-    -- Auto: On / Auto: Off. Lock and Auto stay separate states.
-    SetButtonText(page.lockBtn, locked and "Unlock" or "Lock")
+    -- L42, as amended 1.0.25 by FIX-1025 §1f): Follow or
+    -- Unfollow by state, Auto: On / Auto: Off. Follow and Auto
+    -- stay separate states.
+    SetButtonText(page.lockBtn, locked and "Unfollow" or "Follow")
     local auto = Guide.IsAuto(kind)
     SetButtonText(page.autoBtn, "Auto: " .. (auto and "On" or "Off"))
     -- The level slider is shown ONLY while a guide is locked
@@ -1660,7 +1789,7 @@ function UI.RefreshGuideBar(kind)
     if not locked then
         page.guideText:SetText(kind == "legacy"
             and UI.LegacyPointsLine(page)
-            or "No build picked to follow yet. Press Lock on any build, and ITCH will point to the next talent that build takes as you level.")
+            or "No build picked to follow yet. Press Follow on any build, and ITCH will point to the next talent that build takes as you level.")
         return
     end
     local desc = (Store.GetGuide(kind) or {}).sourceDesc or "a build"
@@ -1941,17 +2070,12 @@ function UI.SetBandExpanded(page, on)
     end
     scroll:SetSize(PAGE_W - 20, targetH - FIXED_STACK)
     SetButtonText(page.expandBtn, page.expanded and "Collapse" or "Expand")
-    local winH = UI.frame:GetHeight()
-    if UI.minimapTick then
-        UI.minimapTick:ClearAllPoints()
-        UI.minimapTick:SetPoint("TOPLEFT", UI.frame, "TOPLEFT",
-            12, -(winH - 34))
-    end
-    if UI.minimapTickLabel then
-        UI.minimapTickLabel:ClearAllPoints()
-        UI.minimapTickLabel:SetPoint("TOPLEFT", UI.frame, "TOPLEFT",
-            38, -(winH - 30))
-    end
+    -- The minimap tick no longer re-anchors here (1.0.25,
+    -- FIX-1025 §1b): it lives in each page's guide bar now,
+    -- parented to the bar, and a window resize cannot reach
+    -- it — the overlap that forced this re-anchor (the
+    -- expanded band rising over the footer's tick) cannot
+    -- recur, the tick having left the footer reserve whole.
     page.bandBox.h = scroll:GetHeight()
     UI.RefreshBand(page.kind)
 end
@@ -1993,42 +2117,54 @@ local function GetPopup()
     -- Popup titles are landmarks: gold (SOP §10).
     popup.title = MakeLabel(f, "", 14, -10, "GameFontNormalLarge", true)
     UI.popupTitle = popup.title
-    -- The instruction block's seat (1.0.23, FIX-1023 §1d): both
-    -- transfer popups carry a real explanation directly under
-    -- the title — Thaxtin: "that needs an explanation in that
-    -- window for the johns in the world", for the import box
-    -- too. The seat is measured ONCE, here where the frame is
-    -- built (it is built once), as the taller of the two
-    -- blocks at the block's own width and font, and the frame
-    -- grows by exactly that much: the note and Close are
-    -- seated by their distance from the frame's BOTTOM edge,
-    -- so they ride down by the seat's height and their
-    -- relation to the bottom never moves. Save and Load use
-    -- no block and simply inherit the taller frame with their
-    -- controls unmoved. The block explains; the note under
-    -- the box keeps its reporting jobs.
-    popup.block = MakeLabel(f, "", 14, -38, "GameFontNormalSmall")
+    -- The house X (1.0.25, FIX-1025 §1c): all four popups
+    -- close from a UIPanelCloseButton at the main panel X's
+    -- own seat relation — TOPLEFT at (frame width − 34, −6),
+    -- the seat UI.Build gives the main window's X. It hides
+    -- the popup frame and does nothing else; the old Close
+    -- button — a labelled house-kit button at the frame's
+    -- bottom right — is removed.
+    local closeX = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    closeX:SetPoint("TOPLEFT", f, "TOPLEFT", 560 - 34, -6)
+    closeX:SetScript("OnClick", function() f:Hide() end)
+    popup.closeX = closeX
+    UI.popupCloseX = closeX
+    -- The instruction block (1.0.23, FIX-1023 §1d; reseated
+    -- 1.0.25, FIX-1025 §1a): the block stands BELOW the
+    -- working parts now, at GameFontNormal — the size
+    -- players read everywhere else in the window — seated
+    -- per popup by PopupFit from the stack itself. Its two
+    -- heights are measured once here, at the block's own
+    -- width and font, on a scratch FontString; the note's
+    -- reserve — two lines at the note's own font and width —
+    -- is measured the same way. The 1.0.23 arrangement (one
+    -- shared seat, the taller of the two blocks, a frame
+    -- grown by it, Save and Load inheriting the tall frame)
+    -- is gone whole: UI.popupSeatH dies with it. The block
+    -- explains; the note reports.
+    popup.block = MakeLabel(f, "", 14, -38, "GameFontNormal")
     popup.block:SetWidth(532)
     popup.block:SetWordWrap(true)
-    local scratch = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    UI.popupBlock = popup.block
+    local scratch = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     scratch:SetWidth(532)
     scratch:SetWordWrap(true)
-    local seatH = 0
-    for _, text in ipairs({ EXPORT_BLOCK, IMPORT_BLOCK }) do
-        scratch:SetText(text)
-        local h = scratch:GetStringHeight()
-        if h > seatH then seatH = h end
-    end
+    scratch:SetText(EXPORT_BLOCK)
+    popup.exportBlockH = scratch:GetStringHeight()
+    scratch:SetText(IMPORT_BLOCK)
+    popup.importBlockH = scratch:GetStringHeight()
     scratch:Hide()
-    UI.popupBlock = popup.block
-    UI.popupSeatH = seatH
-    f:SetSize(560, 300 + seatH)
-    popup.note = MakeLabel(f, "", 14, -(248 + seatH), "GameFontNormalSmall")
+    local noteScratch = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    noteScratch:SetWidth(532)
+    noteScratch:SetWordWrap(true)
+    noteScratch:SetText("line one\nline two")
+    popup.noteReserveH = noteScratch:GetStringHeight()
+    noteScratch:Hide()
+    popup.note = MakeLabel(f, "", 14, -248, "GameFontNormalSmall")
     popup.note:SetWidth(532)
     popup.note:SetWordWrap(true)
+    popup.note:SetHeight(popup.noteReserveH)
     UI.popupNote = popup.note
-    popup.closeBtn = MakeButton(f, "Close", 70, 476, -(268 + seatH),
-        function() f:Hide() end)
     return popup
 end
 
@@ -2049,6 +2185,31 @@ local function PopupTrack(p, w)
     return w
 end
 
+-- Seats the note (and the block, when the popup carries
+-- one) and fits the frame to the stack (1.0.25, FIX-1025
+-- §1a): the note joins the stack 10 below the last working
+-- part's bottom, RESERVING two lines at its own font
+-- whether or not its text fills them — a refusal reason
+-- appearing can never shove the block or grow the frame —
+-- and the block seats 10 below the note's reserve. The
+-- frame's height is the stack's bottom plus a 12 margin,
+-- computed per popup per opening; nothing in a popup is
+-- anchored to the frame's bottom any more, so the four
+-- popups stand at different heights, each fitted to its
+-- own contents.
+local function PopupFit(p, noteTop, blockH)
+    p.note:ClearAllPoints()
+    p.note:SetPoint("TOPLEFT", p.frame, "TOPLEFT", 14, noteTop)
+    local bottom = noteTop - p.noteReserveH
+    if blockH then
+        local blockTop = bottom - 10
+        p.block:ClearAllPoints()
+        p.block:SetPoint("TOPLEFT", p.frame, "TOPLEFT", 14, blockTop)
+        bottom = blockTop - blockH
+    end
+    p.frame:SetSize(560, -bottom + 12)
+end
+
 local function MakeEditBox(parent, w, x, y, multiline)
     local eb = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
     eb:SetSize(w, multiline and 90 or 24)
@@ -2060,14 +2221,16 @@ end
 
 function UI.OpenImport(panel)
     local p = PopupReset("Import a build into the " .. panel.side .. " panel")
-    -- The explanation stands in the block (§1d); the note
-    -- starts blank and carries only a refusal's reason. The
-    -- controls below the block shift down by its seat.
+    -- The working parts stand at their pre-1.0.23 seats
+    -- (1.0.25, FIX-1025 §1a): the box at −44, the button at
+    -- −150. The explanation stands in the block BELOW them;
+    -- the note starts blank and carries only a refusal's
+    -- reason. The note seats 10 below the button's bottom
+    -- (−172), the block 10 below the note's reserve.
     p.block:SetText(IMPORT_BLOCK)
-    local seatH = UI.popupSeatH or 0
-    local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -44 - seatH, true))
+    local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -44, true))
     eb:SetText("")
-    PopupTrack(p, MakeButton(p.frame, "Import", 90, 14, -150 - seatH, function()
+    PopupTrack(p, MakeButton(p.frame, "Import", 90, 14, -150, function()
         local ok, err = UI.ImportInto(panel, eb:GetText())
         if ok then
             p.frame:Hide()
@@ -2075,16 +2238,19 @@ function UI.OpenImport(panel)
             p.note:SetText(err or "Import refused.")
         end
     end))
+    PopupFit(p, -182, p.importBlockH)
 end
 
 function UI.OpenExport(panel)
     local p = PopupReset("Export the " .. panel.side .. " panel's build")
-    -- The explanation stands in the block (§1d); the controls
-    -- below it shift down by its seat, the note keeps its
-    -- ready-to-copy report.
+    -- The working parts stand at their pre-1.0.23 seats
+    -- (1.0.25, FIX-1025 §1a): the format buttons at −44, the
+    -- box at −120. The explanation stands in the block BELOW
+    -- them; the note keeps its ready-to-copy report. The note
+    -- seats 10 below the box's bottom (−210), the block 10
+    -- below the note's reserve.
     p.block:SetText(EXPORT_BLOCK)
-    local seatH = UI.popupSeatH or 0
-    local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -120 - seatH, true))
+    local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -120, true))
     local formats = panel.kind == "legacy"
         and { { "itch", "ITCH string" } }
         or { { "wowhead", "Wowhead" }, { "icyveins", "Icy Veins" },
@@ -2093,7 +2259,7 @@ function UI.OpenExport(panel)
     local x = 14
     for _, fdef in ipairs(formats) do
         local fmt = fdef[1]
-        PopupTrack(p, MakeButton(p.frame, fdef[2], 96, x, -44 - seatH, function()
+        PopupTrack(p, MakeButton(p.frame, fdef[2], 96, x, -44, function()
             local s, nameOrErr = UI.ExportFrom(panel, fmt)
             if s then
                 eb:SetText(s)
@@ -2110,10 +2276,15 @@ function UI.OpenExport(panel)
     p.note:SetText("This build's name: \"" .. shownName ..
         "\". Pick a format; the text appears in the box for copying." ..
         (panel.kind == "talents" and " The game's own string can only be made from the live build." or ""))
+    PopupFit(p, -220, p.exportBlockH)
 end
 
 function UI.OpenSave(panel)
     local p = PopupReset("Save the " .. panel.side .. " panel's build")
+    -- Working parts at their pre-1.0.23 seats (1.0.25,
+    -- FIX-1025 §1a): the name box at −44, the Save button at
+    -- −84. No block: the note seats 10 below the button's
+    -- bottom (−106) and the frame fits the stack.
     local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -44, false))
     eb:SetText(Model.AutoName(panel.build, panel.catalog, "Saved"))
     eb:HighlightText()
@@ -2126,17 +2297,26 @@ function UI.OpenSave(panel)
         end
     end))
     p.note:SetText("The name is a suggestion (source, main tree, split) — change it to anything you like. Saves are kept per class.")
+    PopupFit(p, -116, nil)
 end
 
 function UI.OpenLoad(panel)
     local p = PopupReset("Load a saved build into the " .. panel.side .. " panel")
+    -- Rows at their pre-1.0.23 seats (1.0.25, FIX-1025 §1a):
+    -- the first at −44, the standing 26 pitch, the standing
+    -- cap. No block: the note seats 10 below the LAST row's
+    -- bottom and the frame fits the stack — with no saves at
+    -- all, the note takes the seat the first row would have
+    -- taken.
     local names = Store.ListSaves(panel.kind, panel.catalog.classFile)
     if #names == 0 then
         p.note:SetText("No saved builds for this " ..
             (panel.kind == "legacy" and "tab" or "class") .. " yet — Save a build first.")
+        PopupFit(p, -44, nil)
         return
     end
     local y = -44
+    local noteTop = -44
     for _, name in ipairs(names) do
         local row = PopupTrack(p, MakeLabel(p.frame, name, 14, y))
         row:SetWidth(250)
@@ -2150,10 +2330,12 @@ function UI.OpenLoad(panel)
             Store.DeleteSave(panel.kind, panel.catalog.classFile, name)
             UI.OpenLoad(panel)
         end))
+        noteTop = y - 32
         y = y - 26
         if y < -230 then break end
     end
-    p.note:SetText("Load puts the build in this panel. Follow locks it as the build to follow instead.")
+    p.note:SetText("Load puts the build in this panel. Follow sets it as the build to follow instead.")
+    PopupFit(p, noteTop, nil)
 end
 
 -- ---------------------------------------------------------------------------
@@ -2162,7 +2344,14 @@ end
 UI.pages = {}
 
 local function BuildGuideBar(page, kind, withLevel)
-    local bar = MakeFrame(page.frame, PAGE_W - 20, 66, 10, -4)
+    -- The bar's height is the standing 66 plus the explanation
+    -- line's growth (1.0.25, FIX-1025 §1j): UI.Build measures
+    -- the line before the pages are built and stores the
+    -- growth on UI.guideGrowth; everything below the bar seats
+    -- from the bar's bottom, so the growth propagates by
+    -- relation (see BuildPanelPage and UI.Build).
+    local bar = MakeFrame(page.frame, PAGE_W - 20,
+        66 + (UI.guideGrowth or 0), 10, -4)
     page.guideBar = bar
     page.guideText = MakeLabel(bar, "", 0, 0, "GameFontNormal")
     -- The sentence's width reserves the search box (1.0.18,
@@ -2210,9 +2399,9 @@ local function BuildGuideBar(page, kind, withLevel)
     -- The guide row's two state buttons (1.0.17): Lock/Unlock by
     -- state and Auto: On / Auto: Off, under the one plain
     -- sentence RefreshGuideBar composes.
-    page.lockBtn = MakeButton(bar, "Lock", 76, 0, -38, function()
+    page.lockBtn = MakeButton(bar, "Follow", 76, 0, -38, function()
         UI.ToggleGuideFromBar(page)
-    end, "Lock a build to follow it as you level, or unlock it.")
+    end, "Follow a build as you level, or unfollow it.")
     page.autoBtn = MakeButton(bar, "Auto: Off", 84, 84, -38, function()
         local on = not Guide.IsAuto(kind)
         local lockBuild, lockDesc
@@ -2231,7 +2420,39 @@ local function BuildGuideBar(page, kind, withLevel)
             cand.isGuideTarget = true
         end
         UI.RefreshAll(kind)
-    end, "Auto On locks a build to follow by itself and keeps pointing to the next talent. Auto Off never unlocks.")
+    end, "Auto On sets a build to follow by itself and keeps pointing to the next talent. Auto Off never unfollows.")
+
+    -- The minimap tick (1.0.25, FIX-1025 §1b — it leaves the
+    -- window's footer reserve, where it sat overlapped by the
+    -- expanded summary band and held the band's last line
+    -- hostage, and takes the family's census seat for a
+    -- setting that belongs to a page: beside the controls it
+    -- governs nothing but is found with). The tick anchors to
+    -- the Auto button's own right edge — its TOPRIGHT + (8, 1)
+    -- — so the relation is read off the built buttons, never
+    -- a copied coordinate; its label keeps the relation it
+    -- has always had to the tick (left = tick's right + 2,
+    -- top = tick's top − 4). Built per panel page, in this
+    -- one construction, so both tabs carry it identically.
+    -- Both instances read and write the one store key
+    -- showMinimapButton — the same key, default and
+    -- ApplyVisibility call the footer tick made — and each
+    -- page's tick re-syncs from the key when its page is
+    -- shown (UI.ShowPage), so the two can never disagree.
+    local tick = CreateFrame("CheckButton", nil, bar, "UICheckButtonTemplate")
+    tick:SetSize(24, 24)
+    tick:SetPoint("TOPLEFT", page.autoBtn, "TOPRIGHT", 8, 1)
+    tick:SetChecked(Store.GetSetting("showMinimapButton") and true or false)
+    tick:SetScript("OnClick", function(self)
+        Store.SetSetting("showMinimapButton", self:GetChecked() and true or false)
+        if ITCH.Minimap then ITCH.Minimap.ApplyVisibility() end
+    end)
+    page.minimapTick = tick
+    local tickLabel = MakeLabel(bar, "Show the minimap button", 0, 0,
+        "GameFontNormalSmall")
+    tickLabel:ClearAllPoints()
+    tickLabel:SetPoint("TOPLEFT", tick, "TOPRIGHT", 2, -4)
+    page.minimapTickLabel = tickLabel
 
     if withLevel then
         -- The level slider group: built once, shown only while a
@@ -2271,6 +2492,24 @@ local function BuildGuideBar(page, kind, withLevel)
         page.levelWidgets = widgets
         for _, w in ipairs(widgets) do w:Hide() end
     end
+
+    -- The explanation line (1.0.25, FIX-1025 §1j): static —
+    -- RefreshGuideBar never touches it — standing in every
+    -- follow state, on both tabs through this one
+    -- construction. GameFontNormal, left-aligned at the bar's
+    -- left edge, its top 4 below the controls row's bottom
+    -- (the row seats at −38 with the house kit's 22 height,
+    -- so its bottom is −60 and the line's top is −64),
+    -- spanning the bar's full inner width read from the bar
+    -- itself at build. The text is GUIDE_EXPLAIN_TEXT, the
+    -- brief's exact words; it stands on one line at this
+    -- font — the bar's growth was measured from it in
+    -- UI.Build before this page was built.
+    local explain = MakeLabel(bar, GUIDE_EXPLAIN_TEXT, 0, -64,
+        "GameFontNormal")
+    explain:SetWidth(bar:GetWidth())
+    explain:SetWordWrap(true)
+    page.guideExplain = explain
 end
 
 local function BuildPanelPage(kind, withLevel)
@@ -2298,6 +2537,16 @@ local function BuildPanelPage(kind, withLevel)
     page.searchBox = eb
 
     BuildGuideBar(page, kind, withLevel)
+    -- The panels' and columns' top seat (1.0.25, FIX-1025
+    -- §1j): the guide bar's bottom plus the standing 6 gap.
+    -- The bar seats at page y −4 with height 66 + growth, so
+    -- its bottom is −70 − growth and the panels seat at
+    -- −(76 + growth) — the 1.0.21 seat of −76 is this
+    -- relation's instance at growth zero. Everything below
+    -- (the band's heading and the band itself) shifts by the
+    -- same growth at its own seat below.
+    local panelTop = -(76 + (UI.guideGrowth or 0))
+    local growth = UI.guideGrowth or 0
     -- The middle strip's two button columns (1.0.21 —
     -- Treatment B, Thaxtin's pick on the mock: the strip
     -- between the panels looked bare and each panel's top was
@@ -2320,15 +2569,15 @@ local function BuildPanelPage(kind, withLevel)
     -- panel holds at render time (the band headings' own
     -- derivation), so the caption never names a build the
     -- panel no longer holds. Landmark gold, as a heading.
-    page.leftColumn = MakeFrame(pageFrame, 54, PANEL_H, 625, -76)
-    page.rightColumn = MakeFrame(pageFrame, 54, PANEL_H, 685, -76)
+    page.leftColumn = MakeFrame(pageFrame, 54, PANEL_H, 625, panelTop)
+    page.rightColumn = MakeFrame(pageFrame, 54, PANEL_H, 685, panelTop)
     page.colLeftCaption = MakeLabel(page.leftColumn, "", 0, 0,
         "GameFontNormalSmall", true)
     page.colRightCaption = MakeLabel(page.rightColumn, "", 0, 0,
         "GameFontNormalSmall", true)
-    page.left = Panel.new(pageFrame, kind, "left", 10, -76, page.leftColumn)
+    page.left = Panel.new(pageFrame, kind, "left", 10, panelTop, page.leftColumn)
     page.right = Panel.new(pageFrame, kind, "right",
-        PAGE_W - PANEL_W - 10, -76, page.rightColumn)
+        PAGE_W - PANEL_W - 10, panelTop, page.rightColumn)
     page.colLeftCaption:SetText("< " .. BandPanelName(page.left, "Left panel"))
     page.colRightCaption:SetText(BandPanelName(page.right, "Right panel") .. " >")
 
@@ -2336,7 +2585,7 @@ local function BuildPanelPage(kind, withLevel)
     -- scroll band under the panels. The column headings are
     -- landmarks (gold, SOP §10); RefreshBand derives their text
     -- from what the panels hold at render time.
-    page.bandLeftTitle = MakeLabel(pageFrame, "", 10, -BANDHEAD_Y, nil, true)
+    page.bandLeftTitle = MakeLabel(pageFrame, "", 10, -(BANDHEAD_Y + growth), nil, true)
     -- The GAIN / LOSS heading heads its column (1.0.18,
     -- Thaxtin's live pass on 1.0.17: it sat at the window's
     -- bottom, and expanded it was stranded hundreds of pixels
@@ -2347,11 +2596,11 @@ local function BuildPanelPage(kind, withLevel)
     -- the column's own width (the scroll frame's offset plus
     -- the column's place inside it) with its text centred.
     page.bandMidTitle = MakeLabel(pageFrame, "GAIN / LOSS",
-        10 + BAND_COLS.mid.x, -BANDHEAD_Y, nil, true)
+        10 + BAND_COLS.mid.x, -(BANDHEAD_Y + growth), nil, true)
     page.bandMidTitle:SetWidth(BAND_COLS.mid.w)
     page.bandMidTitle:SetJustifyH("CENTER")
     page.bandRightTitle = MakeLabel(pageFrame, "",
-        PAGE_W - PANEL_W - 10, -BANDHEAD_Y, nil, true)
+        PAGE_W - PANEL_W - 10, -(BANDHEAD_Y + growth), nil, true)
     -- Expand stays inside its own row (1.0.22 — Thaxtin's
     -- live pass on 1.0.21: the band scrollbar's head sat on
     -- the button's right end). The heading-row zone runs
@@ -2363,18 +2612,21 @@ local function BuildPanelPage(kind, withLevel)
     -- relation: the button ends 2px before the band begins,
     -- in both states (SetBandExpanded never moves either).
     page.expandBtn = MakeButton(pageFrame, "Expand", 64,
-        PAGE_W - 74, -(BAND_Y - 22 - 2), function()
+        PAGE_W - 74, -((BAND_Y + growth) - 22 - 2), function()
             UI.SetBandExpanded(page, not page.expanded)
         end, "Grow the summary band taller, to read more lines at once. The trees keep their size.")
     -- The band's first height comes off the window the screen
     -- rule actually granted (the frame is sized before the
     -- pages are built): window height less the fixed stack,
-    -- the same derivation SetBandExpanded applies (1.0.20). On
-    -- any screen 910 or taller that is BAND_H exactly.
+    -- the same derivation SetBandExpanded applies (1.0.20).
+    -- Since 1.0.25 (§1j) the fixed stack carries the guide
+    -- line's growth, so the standing band stands that much
+    -- shorter than BAND_H — its bottom unmoved, the growth
+    -- coming out of the band exactly as the brief settles.
     local bandH = UI.frame and (UI.frame:GetHeight() - FIXED_STACK) or BAND_H
     local scroll = CreateFrame("ScrollFrame", nil, pageFrame, "UIPanelScrollFrameTemplate")
     scroll:SetSize(PAGE_W - 20, bandH)
-    scroll:SetPoint("TOPLEFT", pageFrame, "TOPLEFT", 10, -BAND_Y)
+    scroll:SetPoint("TOPLEFT", pageFrame, "TOPLEFT", 10, -(BAND_Y + growth))
     local content = CreateFrame("Frame", nil, scroll)
     content:SetSize(BAND_CONTENT_W, bandH)
     scroll:SetScrollChild(content)
@@ -2393,7 +2645,7 @@ local function BuildTextPage(name)
 end
 
 local ABOUT_DESCRIPTION =
-    "Ideal Talent Comparison Helper shows you, in plain English, exactly what a talent or Legacy build does — every effect, with real numbers — and compares two builds side by side so you can see what you would gain and what you would lose. Plan freely in the sandbox, lock a build to follow as you level, and swap builds with the Forever calculators by link or string."
+    "Ideal Talent Comparison Helper shows you, in plain English, exactly what a talent or Legacy build does — every effect, with real numbers — and compares two builds side by side so you can see what you would gain and what you would lose. Plan freely in the sandbox, follow a build as you level, and swap builds with the Forever calculators by link or string."
 
 local function FillAbout()
     local page = UI.aboutPage
@@ -2470,14 +2722,23 @@ function UI.ShowPage(id)
     end
     local page = UI.PageFrame(id)
     if page then page:Show() end
-    UI.HideMoreMenu()
     if id == "talents" or id == "legacy" then
+        -- The page's minimap tick re-syncs from the one store
+        -- key when its page is shown (1.0.25, FIX-1025 §1b):
+        -- the two pages' ticks are two controls over one key,
+        -- and a page shown after the other page's tick moved
+        -- reads the key afresh rather than trusting its own
+        -- last state.
+        local pg = UI.pages[id]
+        if pg and pg.minimapTick then
+            pg.minimapTick:SetChecked(
+                Store.GetSetting("showMinimapButton") and true or false)
+        end
         UI.EnsurePageLoaded(id)
         UI.RefreshAll(id)
         -- The band opens at its top (SOP §8's reset, the same
         -- the text pages use): every show or tab change returns
         -- its scroll to 0.
-        local pg = UI.pages[id]
         if pg and pg.bandBox then pg.bandBox.scroll:SetVerticalScroll(0) end
     elseif id == "about" then
         FillAbout()
@@ -2519,6 +2780,31 @@ end
 function UI.Build()
     if UI.frame then return UI.frame end
     local f = CreateFrame("Frame", "ITCHMainFrame", UIParent, "BackdropTemplate")
+    -- The guide line's measurement (1.0.25, FIX-1025 §1j):
+    -- the explanation line's height at its own font and at
+    -- the guide bar's width, taken once on a scratch
+    -- FontString before anything is sized — the line stands
+    -- on one line, so this is one line's height. The growth
+    -- (the height plus the 4 gap over the controls row) is
+    -- added to FIXED_STACK here, before the screen rule's
+    -- first call below consumes it, and every later consumer
+    -- — the bar's own height, the panels' seat, the band's
+    -- seats and heights — reads the grown stack or the
+    -- stored growth, so the whole window's geometry carries
+    -- the line by relation from this one measurement.
+    local scratch = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    scratch:SetWidth(PAGE_W - 20)
+    scratch:SetWordWrap(true)
+    scratch:SetText(GUIDE_EXPLAIN_TEXT)
+    UI.guideLineH = scratch:GetStringHeight()
+    UI.guideGrowth = UI.guideLineH + 4
+    -- Derived from the base stack, never accumulated: the
+    -- window can be built more than once in a session's
+    -- testing, and the grown stack must come out identical
+    -- on every build.
+    FIXED_STACK = (WIN_H - BAND_H) + UI.guideGrowth
+    scratch:SetText("")
+    scratch:Hide()
     -- The screen rule's first call site: the standing height is
     -- a request the rule caps against the live screen (1.0.20).
     f:SetSize(WIN_W, SizedWindowHeight(WIN_H))
@@ -2664,19 +2950,14 @@ function UI.Build()
     UI.whatsNewPage = BuildTextPage("whatsnew")
     UI.aboutPage = BuildTextPage("about")
 
-    -- Footer: the minimap tick box (the way to hide the button; /itch
-    -- is the way back in).
-    local tick = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-    tick:SetSize(24, 24)
-    tick:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -(WIN_H - 34))
-    tick:SetChecked(Store.GetSetting("showMinimapButton") and true or false)
-    tick:SetScript("OnClick", function(self)
-        Store.SetSetting("showMinimapButton", self:GetChecked() and true or false)
-        if ITCH.Minimap then ITCH.Minimap.ApplyVisibility() end
-    end)
-    UI.minimapTick = tick
-    UI.minimapTickLabel = MakeLabel(f, "Show the minimap button",
-        38, -(WIN_H - 30), "GameFontNormalSmall")
+    -- The minimap tick is NOT built here any more (1.0.25,
+    -- FIX-1025 §1b): it moved into each panel page's guide
+    -- bar (BuildGuideBar), beside the Auto button — the
+    -- window-level UI.minimapTick / UI.minimapTickLabel
+    -- exposures go with the old seat. The footer reserve's
+    -- left holds nothing now; the footer's own seat does not
+    -- move (nothing reflows — the tick was never part of a
+    -- stack).
 
     -- Footer (family SOP §12, FINAL form — Thaxtin via HQ,
     -- 2026-12-19; landed 1.0.17): the credit, then the addon's

@@ -366,7 +366,7 @@ _G.ITCHDB = nil
 _G.IdealTalentComparisonHelperDB = nil
 Store.Init()
 ITCH.UI.Build()
-eq("S11 window title", ITCH.UI.titleLabel:GetText(), "Ideal Talent Comparison Helper v1.0.24")
+eq("S11 window title", ITCH.UI.titleLabel:GetText(), "Ideal Talent Comparison Helper v1.0.25")
 ITCH.UI.ShowPage("talents")
 local page = ITCH.UI.pages.talents
 check("S11 left panel holds live", page.left.build ~= nil and page.left.build.source == "live")
@@ -421,8 +421,10 @@ check("S11 band shows the sandbox gain in the middle column", bandGain)
 page.left:OnTileClick(catalog.nodes[isbID], "LeftButton")
 contains("S11 live panel refuses edits plainly", page.left.status, "live build")
 check("S11 live build unchanged", Model.GetRank(page.left.build, isbID) == 0)
--- Minimap tick + button
-check("S11 minimap tick exists", ITCH.UI.minimapTick ~= nil)
+-- Minimap tick + button (1.0.25, FIX-1025 §1b: the tick
+-- lives in each page's guide bar now; the window-level
+-- exposure is gone — S34 carries the seat's own rows).
+check("S11 minimap tick exists", ITCH.UI.pages.talents.minimapTick ~= nil)
 ITCH.Minimap.ApplyVisibility()
 local btn = _G.ITCHMinimapButton
 check("S11 minimap button created+shown", btn ~= nil and btn:IsShown())
@@ -453,7 +455,7 @@ IdealTalentComparisonHelperDB.whatsNewSeen = {}
 Harness.chatLog = {}
 ITCH.Core.CheckWhatsNew()
 eq("S12 update line fires", #Harness.chatLog, 1)
-contains("S12 update line text", Harness.chatLog[1] and Harness.chatLog[1].msg, "Updated to 1.0.24")
+contains("S12 update line text", Harness.chatLog[1] and Harness.chatLog[1].msg, "Updated to 1.0.25")
 ITCH.Core.CheckWhatsNew()
 eq("S12 update line fires only once", #Harness.chatLog, 1)
 -- Test-frame routing: with a "Test" chat window, prints land there.
@@ -525,7 +527,7 @@ end
 -- window + v1 layout, secret-value guards, button basics + .toc version
 -- ===========================================================================
 -- The version comes from the .toc through the metadata read.
-eq("S14 version from toc", ITCH.VERSION, "1.0.24")
+eq("S14 version from toc", ITCH.VERSION, "1.0.25")
 eq("S14 version matches metadata", ITCH.VERSION, Harness.addonMeta.Version)
 
 -- Wowhead: the exported link IS the genuine shape, and a genuine link
@@ -598,7 +600,7 @@ eq("S14 broker tocname", brokerObj and brokerObj.tocname, "IdealTalentComparison
 local brokerTip = { lines = {} }
 function brokerTip:AddLine(text) self.lines[#self.lines + 1] = text end
 if brokerObj then brokerObj.OnTooltipShow(brokerTip) end
-eq("S14 broker tooltip opens short name + version", brokerTip.lines[1], "ITCH 1.0.24")
+eq("S14 broker tooltip opens short name + version", brokerTip.lines[1], "ITCH 1.0.25")
 _G.LibStub = nil
 
 -- Titan plugin list: the guarded PLAYER_ENTERING_WORLD write puts the
@@ -623,7 +625,7 @@ if mBtn then
     GameTooltip.lines = {}
     mBtn:FireScript("OnEnter")
     eq("S14 minimap tooltip opens short name + version",
-        GameTooltip.lines and GameTooltip.lines[1], "ITCH 1.0.24")
+        GameTooltip.lines and GameTooltip.lines[1], "ITCH 1.0.25")
 end
 
 -- Secret values: the dedicated fixture marks a talent name, a
@@ -1193,7 +1195,7 @@ end
 -- gold, TOP (0, -17); defensive fallback when the font fails.
 local title = U.titleLabel
 eq("S20 title text", title and title:GetText(),
-    "Ideal Talent Comparison Helper v1.0.24")
+    "Ideal Talent Comparison Helper v1.0.25")
 eq("S20 title font is CinzelBold", title and title.font and title.font.path,
     "Interface\\AddOns\\IdealTalentComparisonHelper\\CinzelBold.ttf")
 eq("S20 title font size 20", title and title.font and title.font.size, 20)
@@ -1295,10 +1297,15 @@ local fp = (footer and footer.points[1]) or {}
 check("S20 footer anchor bottom centre",
     fp.point == "BOTTOM" and fp.rel == U.frame and fp.relPoint == "BOTTOM"
     and fp.x == 0 and fp.y == 8)
-local tickR = U.minimapTick:GetRect()
-local frameR = U.frame:GetRect()
-check("S20 footer zone clears the minimap tick",
-    tickR.right <= frameR.left + 40 and fp.x == 0)
+-- The footer reserve's left holds nothing (1.0.25, FIX-1025
+-- §1b — this row used to assert the footer's zone cleared
+-- the window-level tick; the tick lives in the pages' guide
+-- bars now, and the window-level exposures are gone).
+check("S20 footer zone holds no tick (it lives in the guide bar)",
+    U.minimapTick == nil and U.minimapTickLabel == nil
+    and U.pages.talents.minimapTick ~= nil
+    and U.pages.talents.minimapTick:GetParent() == U.pages.talents.guideBar
+    and fp.x == 0)
 
 -- Text tiers on labels: landmarks gold, prose cream.
 local tpage = U.pages.talents
@@ -1323,7 +1330,7 @@ contains("S20 popup title set", U.popupTitle and U.popupTitle:GetText(),
 U.ShowPage("about")
 local aboutText = U.aboutPage.box.text
 contains("S20 about heading gold", aboutText:GetText(),
-    "|cffffd200Ideal Talent Comparison Helper 1.0.24|r")
+    "|cffffd200Ideal Talent Comparison Helper 1.0.25|r")
 contains("S20 about section title gold", aboutText:GetText(),
     "|cffffd200Other Ideal addons:|r")
 contains("S20 about IRS name gold", aboutText:GetText(),
@@ -1702,14 +1709,19 @@ if U.preRead.talents and U.preRead.talents.catalog then
         #U.preRead.talents.catalog.nodeOrder, 52)
 end
 F.InstallNilClient()
-local okPre = U.LoadLiveInto(tpage.right, true)
+-- The pre-read proof seats into the LEFT panel (1.0.25,
+-- FIX-1025 §1g: this block used to load live into the right
+-- panel; the seat rule converts any live-sourced seating
+-- there to a sandbox copy, so the live-source assertion
+-- belongs on the panel that may hold live).
+local okPre = U.LoadLiveInto(tpage.left, true)
 check("S22 first open served by the pre-read", okPre == true)
 check("S22 pre-read build is live-sourced",
-    tpage.right.build ~= nil and tpage.right.build.source == "live")
-local okFresh = U.LoadLiveInto(tpage.right)
+    tpage.left.build ~= nil and tpage.left.build.source == "live")
+local okFresh = U.LoadLiveInto(tpage.left)
 check("S22 fresh fetch in the nil world fails", okFresh == false)
 contains("S22 fresh failure paints its reason",
-    tpage.right.statusLabel:GetText(), "Couldn't read your talents:")
+    tpage.left.statusLabel:GetText(), "Couldn't read your talents:")
 F.InstallWarlockClient()
 F.InstallLegacyClient()
 
@@ -1882,11 +1894,16 @@ if capCat then
     crossPanelClear("S23 legacy", lpage)
 end
 
--- (d) Clear on all four panel/tab combinations: each leaves
--- the panel holding an empty sandbox build, refreshed, with
--- the status painted — the left panels included (their Clear
--- was the dead one). Undo after a clear restores what was
--- cleared, live build included: Clear is panel-local.
+-- (d) Clear on the panels that carry it (1.0.25, FIX-1025
+-- §1i: Clear and Undo are the right panel's buttons now —
+-- the left panels' Clear/Undo rows, including the 1.0.12
+-- undo-after-clear-on-the-left rows, RETIRE with their
+-- buttons; the behaviour they certified is superseded by
+-- the layout, not lost: the right panels' rows below carry
+-- Clear and its Undo on both tabs). Each Clear leaves the
+-- panel holding an empty sandbox build, refreshed, with
+-- the status painted; Undo after a clear restores what was
+-- cleared: Clear is panel-local.
 local function clearRow(name, panel, placedBefore)
     eq(name .. ": points before clear",
         panel.build and Model.PointsPlaced(panel.build), placedBefore)
@@ -1898,23 +1915,26 @@ local function clearRow(name, panel, placedBefore)
         panel.build and panel.build.source, "sandbox")
     eq(name .. ": status painted", panel.statusLabel:GetText(), "Cleared.")
 end
-clearRow("S23 clear talents left", tpage.left, 26)
-tpage.left.undoBtn:FireScript("OnClick")
-eq("S23 undo after clear restores the points",
-    Model.PointsPlaced(tpage.left.build), 26)
-eq("S23 undo after clear restores the live build",
-    tpage.left.build.source, "live")
 clearRow("S23 clear talents right", tpage.right, 26)
+tpage.right.undoBtn:FireScript("OnClick")
+eq("S23 undo after clear restores the points",
+    Model.PointsPlaced(tpage.right.build), 26)
+eq("S23 undo after clear restores the sandbox build",
+    tpage.right.build.source, "sandbox")
 local lpage2 = U.pages.legacy
-clearRow("S23 clear legacy left", lpage2.left, 3)
 clearRow("S23 clear legacy right", lpage2.right, 3)
 
 -- (e) The push-up, pinned: guide bar at the page top, panels
 -- starting under it, panel height and tree region grown.
+-- The panel seat re-pins to its relation (1.0.25, §1j): the
+-- bar's bottom less the standing 6 gap — it read −76 while
+-- the bar stood 66 tall, and reads lower by the guide
+-- line's growth now.
 local barP = (tpage.guideBar.points[1]) or {}
 eq("S23 guide bar sits at the page top", barP.y, -4)
 local lp = (tpage.left.frame.points[1]) or {}
-eq("S23 panels start under the guide bar", lp.y, -76)
+eq("S23 panels start under the guide bar", lp.y,
+    barP.y - tpage.guideBar:GetHeight() - 6)
 eq("S23 panel height", U.PANEL_H, 474)
 eq("S23 tree region height", U.TREE_H, 400)
 end
@@ -2089,18 +2109,22 @@ check("S24 band disjoint from the tree regions (icons in)",
 eq("S24 band headings name the usual arrangement as it is",
     tpage.bandLeftTitle:GetText() .. " / " .. tpage.bandRightTitle:GetText(),
     "Live — Summary / Sandbox — Summary")
--- ...and in the swapped arrangement Thaxtin actually had live
--- on 1.0.12 — left pane cleared to a sandbox, Live loaded into
--- the right — the headings name the positions as they are.
-local liveHeld = tpage.left.build
-local sandHeld = Model.Clone(liveHeld)
-sandHeld.source = "sandbox"
-tpage.left:SetBuild(sandHeld)
-tpage.right:SetBuild(liveHeld)
+-- ...and the headings follow what the panels hold, not
+-- their positions: a right panel holding an imported build
+-- is named for it. (The arrangement this block used to
+-- build — Thaxtin's 1.0.12 swap, live loaded into the right
+-- panel — is the one 1.0.25's seat rule abolishes, FIX-1025
+-- §1g: the right panel can no longer hold a live-sourced
+-- build, so the derivation is proven on a state the new
+-- regime allows.)
+local impHeld = Model.Clone(tpage.left.build)
+impHeld.source = "imported"
+impHeld.label = "Imported — S24 arrangement"
+tpage.right:SetBuild(impHeld)
 U.RefreshBand("talents")
-eq("S24 band headings follow the swapped panels",
+eq("S24 band headings follow what the panels hold",
     tpage.bandLeftTitle:GetText() .. " / " .. tpage.bandRightTitle:GetText(),
-    "Sandbox — Summary / Live — Summary")
+    "Live — Summary / Imported — Summary")
 -- With a panel empty, its heading falls back to the
 -- position-only form rather than naming a build that isn't
 -- there.
@@ -2536,15 +2560,26 @@ eq("S26 panel width", U.PANEL_W, 612)
 eq("S26 panel height", U.PANEL_H, 474)
 check("S26 panel meets the SOP floor (560 x 450)",
     U.PANEL_W >= 560 and U.PANEL_H >= 450)
-for _, side in ipairs({ "left", "right" }) do
-    local p = tpage[side]
-    check("S26 " .. side .. " panel has exactly the five buttons",
-        p.liveBtn ~= nil and p.copyBtn ~= nil and p.clearBtn ~= nil
-        and p.undoBtn ~= nil and p.moreBtn ~= nil)
-    check("S26 " .. side .. " panel's moved buttons are gone",
-        p.importBtn == nil and p.exportBtn == nil
-        and p.saveBtn == nil and p.loadBtn == nil and p.guideBtn == nil)
-end
+-- The button census (1.0.25, FIX-1025 §1i — this block used
+-- to assert the 1.0.17 five buttons and the absence of the
+-- pre-1.0.17 four; the census is now the §1i stacks. S34
+-- carries the stacks' own relations: centring, bindings,
+-- tooltips, the Legacy mirror).
+check("S26 left panel carries exactly Copy Export Save",
+    tpage.left.copyBtn ~= nil and tpage.left.exportBtn ~= nil
+    and tpage.left.saveBtn ~= nil)
+check("S26 left panel's removed buttons are gone",
+    tpage.left.liveBtn == nil and tpage.left.clearBtn == nil
+    and tpage.left.undoBtn == nil and tpage.left.moreBtn == nil
+    and tpage.left.importBtn == nil and tpage.left.loadBtn == nil
+    and tpage.left.guideBtn == nil)
+check("S26 right panel carries exactly Clear Undo Import Export Save Load",
+    tpage.right.clearBtn ~= nil and tpage.right.undoBtn ~= nil
+    and tpage.right.importBtn ~= nil and tpage.right.exportBtn ~= nil
+    and tpage.right.saveBtn ~= nil and tpage.right.loadBtn ~= nil)
+check("S26 right panel's removed buttons are gone",
+    tpage.right.liveBtn == nil and tpage.right.copyBtn == nil
+    and tpage.right.moreBtn == nil and tpage.right.guideBtn == nil)
 local function tilesFixed(name, panel)
     local n, all40, allIn = 0, true, true
     local regionR = panel.treeRegion:GetRect()
@@ -2658,20 +2693,24 @@ U.RefreshAll("talents")
 -- tiles keep their fixed size. The deep geometry relations
 -- (rects identical, band bottom on the reserve line, the
 -- round trip) are S27's rows; here the state pins.
-eq("S26 band starts at its normal height", tpage.bandBox.scroll:GetHeight(), 166)
+-- The standing band height re-pins (1.0.25, FIX-1025 §1j):
+-- the band yields the guide line's growth — its standing
+-- height is BAND_H less the growth the bar took (see S34).
+eq("S26 band starts at its normal height", tpage.bandBox.scroll:GetHeight(),
+    U.BAND_H - (U.guideGrowth or 0))
 local winHBefore = U.frame:GetHeight()
 U.SetBandExpanded(tpage, true)
--- 1.0.20 bookkeeping, re-pinned 1.0.21: these two pins now
--- assert the SCREEN RULE's output on the harness's modelled
--- 1080 screen — min(870 + 376, 1080 - 40) = 1040, band
--- 1040 - 704 = 336 — the rule evaluated at 1080, not new
--- constants (FIX-1020 §1a; the derived stack moved from 730
--- to 704 with 1.0.21's Treatment B shift). The relations
--- themselves are S29's rows.
+-- 1.0.20 bookkeeping, re-pinned 1.0.21, growth-adjusted
+-- 1.0.25: these two pins assert the SCREEN RULE's output on
+-- the harness's modelled 1080 screen — min(870 + 376,
+-- 1080 - 40) = 1040, band 1040 less the fixed stack (704 at
+-- 1.0.21's Treatment B shift, plus the §1j growth since
+-- 1.0.25) — the rule evaluated at 1080, not new constants.
+-- The relations themselves are S29's rows.
 local ruleH26 = math.min(U.WIN_H + U.BAND_EXPAND_GROWTH,
     UIParent:GetHeight() - 40)
 eq("S26 expanded band height", tpage.bandBox.scroll:GetHeight(),
-    ruleH26 - (U.WIN_H - U.BAND_H))
+    ruleH26 - ((U.WIN_H - U.BAND_H) + (U.guideGrowth or 0)))
 eq("S26 window grows by the expand growth the screen grants",
     U.frame:GetHeight(), ruleH26)
 check("S26 tree regions stay shown while expanded",
@@ -2683,18 +2722,20 @@ end
 check("S26 tiles keep their fixed size while expanded", tileStill40)
 eq("S26 expand button reads Collapse", tpage.expandBtn:GetText(), "Collapse")
 U.SetBandExpanded(tpage, false)
-eq("S26 collapsed band height restored", tpage.bandBox.scroll:GetHeight(), 166)
+eq("S26 collapsed band height restored", tpage.bandBox.scroll:GetHeight(),
+    U.BAND_H - (U.guideGrowth or 0))
 eq("S26 window height restored on collapse", U.frame:GetHeight(), winHBefore)
 check("S26 tree regions shown after collapse",
     tpage.left.treeRegion:IsShown() and tpage.right.treeRegion:IsShown())
 eq("S26 expand button reads Expand", tpage.expandBtn:GetText(), "Expand")
 
--- (d) The guide row: one plain sentence, Lock/Unlock by state,
--- Auto separate, the level slider only while locked.
+-- (d) The guide row: one plain sentence, Follow/Unfollow by
+-- state (1.0.25, FIX-1025 §1f — the words re-pin), Auto
+-- separate, the level slider only while locked.
 Guide.Unlock("talents")
 Guide.Unlock("legacy")
 U.RefreshAll("talents")
-eq("S26 guide button reads Lock while unlocked", tpage.lockBtn:GetText(), "Lock")
+eq("S26 guide button reads Follow while unlocked", tpage.lockBtn:GetText(), "Follow")
 contains("S26 unlocked follow sentence", tpage.guideText:GetText(), "No build picked to follow yet")
 check("S26 level slider hidden while unlocked",
     not tpage.levelSlider:IsShown())
@@ -2703,7 +2744,7 @@ check("S26 sandbox tile exists for the guide flow",
     tpage.right.tiles[isbID] ~= nil)
 tpage.right:OnTileClick(tpage.right.catalog.nodes[isbID], "LeftButton")
 U.ToggleGuideFromBar(tpage)
-eq("S26 guide button reads Unlock while locked", tpage.lockBtn:GetText(), "Unlock")
+eq("S26 guide button reads Unfollow while locked", tpage.lockBtn:GetText(), "Unfollow")
 contains("S26 locked guide sentence follows a build",
     tpage.guideText:GetText(), "Following:")
 contains("S26 locked guide sentence names the next point",
@@ -2711,42 +2752,29 @@ contains("S26 locked guide sentence names the next point",
 check("S26 level slider shown while locked", tpage.levelSlider:IsShown())
 tpage.autoBtn:FireScript("OnClick")
 eq("S26 auto button reads Auto: On", tpage.autoBtn:GetText(), "Auto: On")
-eq("S26 turning Auto on never unlocks", tpage.lockBtn:GetText(), "Unlock")
+eq("S26 turning Auto on never unfollows", tpage.lockBtn:GetText(), "Unfollow")
 tpage.autoBtn:FireScript("OnClick")
 eq("S26 auto button reads Auto: Off", tpage.autoBtn:GetText(), "Auto: Off")
-eq("S26 turning Auto off never unlocks", tpage.lockBtn:GetText(), "Unlock")
+eq("S26 turning Auto off never unfollows", tpage.lockBtn:GetText(), "Unfollow")
 Guide.Unlock("talents")
 U.RefreshAll("talents")
-eq("S26 guide button restored to Lock", tpage.lockBtn:GetText(), "Lock")
+eq("S26 guide button restored to Follow", tpage.lockBtn:GetText(), "Follow")
 eq("S26 legacy page carries no level slider", U.pages.legacy.levelSlider, nil)
 
--- (e) The More menu: panel-parented (the tooltip's
--- construction), house entries, opens its popup, closes.
-tpage.left.moreBtn:FireScript("OnClick")
-local menu = U.moreMenu
-check("S26 more menu exists", menu ~= nil)
-if menu then
-    eq("S26 more menu parent is the panel", menu.frame:GetParent(), U.frame)
-    check("S26 more menu draws over the panel (parentage model)",
-        Harness.DrawsOverPanel(menu.frame, U.frame))
-    check("S26 more menu strata never set (inherited)", menu.frame.strata == nil)
-    check("S26 more menu shown for the panel",
-        menu.frame:IsShown() and menu.panel == tpage.left)
-    check("S26 more menu carries the four entries",
-        menu.buttons.import ~= nil and menu.buttons.export ~= nil
-        and menu.buttons.save ~= nil and menu.buttons.load ~= nil)
-    menu.buttons.import:FireScript("OnClick")
-    check("S26 more menu closes when an entry is chosen",
-        not menu.frame:IsShown())
-    contains("S26 import entry opens the import popup",
-        U.popupTitle:GetText(), "Import")
-end
+-- (e) RETIRED (1.0.25, FIX-1025 §1i): the More menu's rows.
+-- The menu is removed whole — U.moreMenu no longer exists —
+-- and its entries stand as the right panel's own buttons,
+-- whose bindings and census S34 and the (b) block above
+-- assert. The tooltip-hover rows below survive, re-pointed
+-- at a surviving button (the left panel's Copy).
+check("S26 more menu is gone whole", U.moreMenu == nil
+    and U.ToggleMoreMenu == nil and U.HideMoreMenu == nil)
 -- Panel buttons carry their own plain-words tooltips on the
 -- same panel-parented frame (no button hides its clicks).
-tpage.left.liveBtn:FireScript("OnEnter")
+tpage.left.copyBtn:FireScript("OnEnter")
 check("S26 panel button tooltip shows on hover",
     U.nodeTip ~= nil and U.nodeTip:IsShown())
-tpage.left.liveBtn:FireScript("OnLeave")
+tpage.left.copyBtn:FireScript("OnLeave")
 check("S26 panel button tooltip hides on leave", not U.nodeTip:IsShown())
 
 -- (f) The band's scroll resets when the page is shown.
@@ -2889,17 +2917,16 @@ if rf1 then
     eq("S27 band right inset == band left inset", bandInsetR, bandInsetL)
 end
 
--- (c) The footer and the minimap tick keep their distance
--- above the window's bottom edge at the standing height (and,
--- below, at the expanded height): the footer's anchor is the
--- window's bottom itself; the tick's distance is measured
--- against the window's rect.
-local function tickDistance()
-    local fr = U.frame:GetRect()
-    local tr = U.minimapTick:GetRect()
-    return fr.bottom - tr.bottom
-end
-local tickDist0 = tickDistance()
+-- (c) The footer keeps its seat above the window's bottom
+-- edge at the standing height (and, below, at the expanded
+-- height): the footer's anchor is the window's bottom
+-- itself. The minimap tick's distance rows RETIRE (1.0.25,
+-- FIX-1025 §1b): the tick lives in the page's guide bar
+-- now, parented to the bar, so what they protected — the
+-- tick unmoved by the window's resizing — is re-expressed
+-- below as the tick's rect identical standing, expanded
+-- and collapsed (S34 carries the seat's own rows).
+local tickR0 = tpage.minimapTick:GetRect()
 local fp = (U.footerLabel.points[1]) or {}
 check("S27 footer anchored to the window bottom",
     fp.point == "BOTTOM" and fp.rel == U.frame and fp.y == 8)
@@ -2914,16 +2941,17 @@ local bandTop0 = scrollR.top
 U.SetBandExpanded(tpage, true)
 local frameRx = U.frame:GetRect()
 local scrollRx = tpage.bandBox.scroll:GetRect()
--- 1.0.20 bookkeeping, as in S26 (re-pinned 1.0.21): the
--- height pins assert the screen rule's output on the
--- modelled 1080 screen (1040 / band 336); the relations
--- around them are unchanged.
+-- 1.0.20 bookkeeping, as in S26 (re-pinned 1.0.21,
+-- growth-adjusted 1.0.25): the height pins assert the
+-- screen rule's output on the modelled 1080 screen; the
+-- relations around them are unchanged.
 local ruleH27 = math.min(U.WIN_H + U.BAND_EXPAND_GROWTH,
     UIParent:GetHeight() - 40)
 eq("S27 expanded window height",
     U.frame:GetHeight(), ruleH27)
 eq("S27 expanded band height",
-    tpage.bandBox.scroll:GetHeight(), ruleH27 - (U.WIN_H - U.BAND_H))
+    tpage.bandBox.scroll:GetHeight(),
+    ruleH27 - ((U.WIN_H - U.BAND_H) + (U.guideGrowth or 0)))
 check("S27 tree regions keep their rects while expanded",
     rectEq(tpage.left.treeRegion:GetRect(), regionL0)
     and rectEq(tpage.right.treeRegion:GetRect(), regionR0))
@@ -2938,7 +2966,8 @@ for _, side in ipairs({ "left", "right" }) do
         scrollRx.top >= regionR.bottom)
 end
 headingRows("expanded", scrollRx.top)
-eq("S27 tick distance holds while expanded", tickDistance(), tickDist0)
+check("S27 page tick rect identical while expanded",
+    rectEq(tpage.minimapTick:GetRect(), tickR0))
 U.SetBandExpanded(tpage, false)
 eq("S27 collapse restores the window height", U.frame:GetHeight(), winH0)
 eq("S27 collapse restores the band height",
@@ -2948,7 +2977,8 @@ check("S27 collapse restores the tree rects",
     and rectEq(tpage.right.treeRegion:GetRect(), regionR0))
 eq("S27 collapse restores the band bottom to the reserve line",
     tpage.bandBox.scroll:GetRect().bottom, U.frame:GetRect().bottom - 28)
-eq("S27 tick distance survives the round trip", tickDistance(), tickDist0)
+check("S27 page tick rect survives the round trip",
+    rectEq(tpage.minimapTick:GetRect(), tickR0))
 
 -- (d) Trees in the game's own shape, on the uneven fixture:
 -- gap ratios against the catalogue's own gaps, per-tree
@@ -3246,7 +3276,12 @@ tpage.right.catalog = tpage.left.catalog
 tpage.right:SetBuild(clone)
 U.RefreshAll("talents")
 
-local stack = U.WIN_H - U.BAND_H  -- the fixed stack: 704 (730 through 1.0.20)
+-- The fixed stack: 704 (730 through 1.0.20), plus the guide
+-- line's growth since 1.0.25 (FIX-1025 §1j — the stack the
+-- band is measured against carries the growth, so the band
+-- stands that much shorter; the relations below are the
+-- stack's own, unchanged in shape).
+local stack = U.WIN_H - U.BAND_H + (U.guideGrowth or 0)
 
 -- (a) The screen rule on the modelled 1080 screen: in both
 -- states the window's height stays inside the screen less the
@@ -3546,33 +3581,34 @@ check("S30 columns are disjoint from both panels and each other",
     and not rectsOverlap(lcR, rcR))
 eq("S30 left column top level with the panel tops", lcR.top, lpR.top)
 eq("S30 right column top level with the panel tops", rcR.top, rpR.top)
+-- The columns' tenants re-pin to the §1i stacks (1.0.25):
+-- the left column carries Copy/Export/Save, the right
+-- Clear/Undo/Import/Export/Save/Load — parenting and the
+-- uniform width asserted per side over the side's own set.
+local btnFields30 = {
+    left = { "copyBtn", "exportBtn", "saveBtn" },
+    right = { "clearBtn", "undoBtn", "importBtn", "exportBtn",
+        "saveBtn", "loadBtn" },
+}
 for _, side in ipairs({ "left", "right" }) do
     local p, col = tpage[side], tpage[side .. "Column"]
+    local parented, uniform = true, true
+    for _, f in ipairs(btnFields30[side]) do
+        if p[f]:GetParent() ~= col then parented = false end
+        if p[f]:GetWidth() ~= 54 then uniform = false end
+    end
     check("S30 " .. side .. " buttons are parented to their column",
-        p.liveBtn:GetParent() == col and p.copyBtn:GetParent() == col
-        and p.clearBtn:GetParent() == col and p.undoBtn:GetParent() == col
-        and p.moreBtn:GetParent() == col)
+        parented)
     check("S30 " .. side .. " buttons are uniform column width",
-        p.liveBtn:GetWidth() == 54 and p.copyBtn:GetWidth() == 54
-        and p.clearBtn:GetWidth() == 54 and p.undoBtn:GetWidth() == 54
-        and p.moreBtn:GetWidth() == 54)
+        uniform)
 end
 eq("S30 left copy label states its direction",
     tpage.left.copyBtn:GetText(), "Copy >")
-eq("S30 right copy label states its direction",
-    tpage.right.copyBtn:GetText(), "< Copy")
--- More's home: the menu still anchors to the panel's More
--- button, which now lives in the column.
-tpage.left.moreBtn:FireScript("OnClick")
-local menu = U.moreMenu
-check("S30 more menu opens from the left column's button",
-    menu ~= nil and menu.frame:IsShown() and menu.panel == tpage.left)
-if menu then
-    local mp = menu.frame.points[1] or {}
-    check("S30 more menu anchor target is the column's More button",
-        mp.rel == tpage.left.moreBtn)
-end
-U.HideMoreMenu()
+-- The right copy label row RETIRES (1.0.25, §1i): the right
+-- panel has no Copy button — the S26 census asserts its
+-- field is nil.
+-- The More-menu anchor rows RETIRE with the menu (1.0.25,
+-- §1i): there is no menu and no More button to anchor to.
 -- Captions derive from what the panels hold, at render time.
 U.LoadLiveInto(tpage.left)
 local capSbx = M.Clone(tpage.left.build)
@@ -3596,8 +3632,12 @@ local sR = tpage.left.subLabel:GetRect()
 eq("S30 panel source keeps its inset", sR.left - lpR.left, 10)
 eq("S30 panel source keeps its drop", sR.top - lpR.top, 26)
 -- The shift, as equalities: the old values are 1.0.20's
--- record; the new values are read from the built rects. One
--- number — the freed 26 — dealt four ways.
+-- record; the new values are read from the built rects.
+-- 1.0.21 dealt the freed 26 four ways; 1.0.25 (§1j) takes
+-- the guide line's growth back out of the band's two
+-- shares — its top rides down by the growth and its height
+-- falls by the growth, its bottom unmoved — while the
+-- tree's and the panel's shares stand at 26.
 local regionR = tpage.left.treeRegion:GetRect()
 local bandR = tpage.bandBox.scroll:GetRect()
 local treeRose = 70 - (regionR.top - lpR.top)
@@ -3605,8 +3645,9 @@ local bandRose = 602 - (bandR.top - pageR.top)
 local panelShrank = 500 - (lpR.bottom - lpR.top)
 local bandGrew = (bandR.bottom - bandR.top) - 140
 check("S30 the shift is one number dealt four ways",
-    treeRose == bandRose and bandRose == panelShrank
-    and panelShrank == bandGrew and treeRose == 26,
+    treeRose == 26 and panelShrank == 26
+    and bandRose == 26 - (U.guideGrowth or 0)
+    and bandGrew == bandRose,
     string.format("tree %d band %d panel %d grew %d",
         treeRose, bandRose, panelShrank, bandGrew))
 eq("S30 band bottom still lands on the footer reserve",
@@ -3616,33 +3657,29 @@ check("S30 tree top took the old button row's room",
     string.format("tree top at %d", regionR.top - lpR.top))
 
 -- Binding by effect: each column's buttons work their own
--- panel (and Copy's direction is where the build lands).
-tpage.left.clearBtn:FireScript("OnClick")
-eq("S30 left column Clear empties the left panel",
-    M.PointsPlaced(tpage.left.build), 0)
-eq("S30 left column Clear leaves the right panel standing",
-    M.PointsPlaced(tpage.right.build), 26)
-tpage.left.undoBtn:FireScript("OnClick")
-eq("S30 left column Undo restores its panel",
+-- panel (1.0.25, FIX-1025 §1i — the binding rows re-pin to
+-- the surviving buttons: the left's Clear/Undo rows and
+-- both Live rows retire with their buttons, and the
+-- right-to-left Copy row retires with the right's Copy.
+-- The left-to-right Copy proof is the surviving direction,
+-- and §1g's conversion rides it: the copy of the live
+-- build lands in the right panel as a sandbox).
+tpage.right.clearBtn:FireScript("OnClick")
+eq("S30 right column Clear empties the right panel",
+    M.PointsPlaced(tpage.right.build), 0)
+eq("S30 right column Clear leaves the left panel standing",
     M.PointsPlaced(tpage.left.build), 26)
+tpage.right.undoBtn:FireScript("OnClick")
+eq("S30 right column Undo restores its panel",
+    M.PointsPlaced(tpage.right.build), 26)
 tpage.right.clearBtn:FireScript("OnClick")
 eq("S30 right panel emptied for the copy proof",
     M.PointsPlaced(tpage.right.build), 0)
-tpage.right.copyBtn:FireScript("OnClick")
-eq("S30 right column Copy lands its build in the left panel",
-    M.PointsPlaced(tpage.left.build), 0)
-U.LoadLiveInto(tpage.left)
-tpage.left.clearBtn:FireScript("OnClick")
-eq("S30 left panel emptied for the live proof",
-    M.PointsPlaced(tpage.left.build), 0)
-tpage.left.liveBtn:FireScript("OnClick")
-eq("S30 left column Live loads the left panel",
-    M.PointsPlaced(tpage.left.build), 26)
-eq("S30 left column Live leaves the right panel alone",
-    M.PointsPlaced(tpage.right.build), 0)
-tpage.right.liveBtn:FireScript("OnClick")
-eq("S30 right column Live loads the right panel",
+tpage.left.copyBtn:FireScript("OnClick")
+eq("S30 left column Copy lands its build in the right panel",
     M.PointsPlaced(tpage.right.build), 26)
+eq("S30 left column Copy lands as a sandbox copy",
+    tpage.right.build.source, "sandbox")
 local restoreSbx = M.Clone(tpage.left.build)
 restoreSbx.source = "sandbox"
 tpage.right:SetBuild(restoreSbx)
@@ -4553,59 +4590,97 @@ local G = ITCH.Guide
 local tpage = U.pages.talents
 local lpage = U.pages.legacy
 
--- (d) The blocks' texts are the brief's words, read from the
--- built frame; the seat is the taller block's measured
--- height; the frame is 300 + the seat; the note and Close
--- ride the bottom by the pre-1.0.23 relation; the export box
--- clears the note; Save and Load stand in the taller frame
--- with no block of their own.
-local EXPECTED_EXPORT = "This is this panel's build, written out so you can share it or keep it.\n\nWowhead, Icy Veins and Mobalytics each make a link that opens this build on that site. Game string is the game's own format — the one the game's screens use. ITCH string is ITCH's own, and it carries the build's name with it.\n\nPick a format, copy the whole text, and paste it where you want it: into a browser to see the build, into a note to keep it, or into ITCH's Import box — on any character — to bring the build back in."
+-- (d) REWRITTEN (1.0.25, FIX-1025 §1a — the brief directs
+-- the replacement): the blocks stand BELOW the working
+-- parts now, at GameFontNormal; the working parts are back
+-- at their pre-1.0.23 seats; the note joins the stack 10
+-- below the last working part, reserving two lines; the
+-- block seats 10 below the reserve; each frame is fitted
+-- to its own stack (bottom + 12); the block-less popups
+-- stand shorter than the transfer popups. The export block
+-- is the brief's line-broken text; the import block's text
+-- is byte-identical to 1.0.24's.
+local EXPECTED_EXPORT = "This is this panel's build, written out so you can share it or keep it.\n\nWowhead — a link that opens this build on that site.\nIcy Veins — a link that opens this build on that site.\nMobalytics — a link that opens this build on that site.\nGame string — the game's own format, the one the game's screens use.\nITCH string — ITCH's own, and it carries the build's name with it.\n\nPick a format, copy the whole text, and paste it where you want it: into a browser to see the build, into a note to keep it, or into ITCH's Import box — on any character — to bring the build back in."
 local EXPECTED_IMPORT = "Paste a build here and it lands in this panel.\n\nIt can be a link from the Wowhead Forever, Icy Veins or Mobalytics talent calculators, the game's own build string from the game's talent screens, or an ITCH string from ITCH's Export box.\n\nPaste the whole thing, then press Import. A build that breaks the tree's rules is refused, and the reason is shown here."
+local pframe = U.popupTitle:GetParent()
+local function childOf(kind, label)
+    -- The popup frame accumulates every opener's widgets as
+    -- children; the CURRENT popup's are the latest created,
+    -- so the search runs newest-first.
+    for i = #pframe.children, 1, -1 do
+        local c = pframe.children[i]
+        if c.kind == kind and (label == nil
+            or (c._label and c._label:GetText() == label)) then
+            return c
+        end
+    end
+    return nil
+end
 U.OpenExport(tpage.left)
 eq("S32 export block carries the brief's text", U.popupBlock:GetText(), EXPECTED_EXPORT)
-local hExp = U.popupBlock:GetStringHeight()
-local pframe = U.popupTitle:GetParent()
-eq("S32 popup frame height is 300 + the seat", pframe:GetHeight(), 300 + U.popupSeatH)
-eq("S32 note keeps its bottom relation",
-    select(5, U.popupNote:GetPoint(1)), -(248 + U.popupSeatH))
-local closeBtn
-for _, c in ipairs(pframe.children) do
-    if c.kind == "Button" then closeBtn = c break end
-end
-check("S32 close button found", closeBtn ~= nil
-    and closeBtn._label ~= nil and closeBtn._label:GetText() == "Close")
-eq("S32 close keeps its bottom relation",
-    closeBtn and select(5, closeBtn:GetPoint(1)), -(268 + U.popupSeatH))
-local ebExp
-for _, c in ipairs(pframe.children) do
-    if c.kind == "EditBox" then ebExp = c end
-end
-check("S32 export editbox bottom clears the note's top",
-    ebExp ~= nil and ebExp:GetRect().bottom <= U.popupNote:GetRect().top,
-    ebExp and string.format("box bottom %d, note top %d",
-        ebExp:GetRect().bottom, U.popupNote:GetRect().top) or "no editbox")
+eq("S32 export block stands at GameFontNormal",
+    U.popupBlock.template, "GameFontNormal")
+local ebExp = childOf("EditBox")
+local fmtBtn = childOf("Button", "Wowhead")
+eq("S32 export box back at its seat",
+    ebExp and select(5, ebExp:GetPoint(1)), -120)
+eq("S32 export format buttons back at their seat",
+    fmtBtn and select(5, fmtBtn:GetPoint(1)), -44)
+local noteR = U.popupNote:GetRect()
+local blockR = U.popupBlock:GetRect()
+local frameR = pframe:GetRect()
+eq("S32 export note seats 10 under the box",
+    noteR.top - ebExp:GetRect().bottom, 10)
+eq("S32 export block seats 10 under the note's reserve",
+    blockR.top - noteR.bottom, 10)
+eq("S32 export frame fitted to its stack", pframe:GetHeight(),
+    (blockR.top - frameR.top) + U.popupBlock:GetStringHeight() + 12)
+local hExp = pframe:GetHeight()
 U.OpenImport(tpage.left)
 eq("S32 import block carries the brief's text", U.popupBlock:GetText(), EXPECTED_IMPORT)
-local hImp = U.popupBlock:GetStringHeight()
-eq("S32 the seat is the taller block's height", U.popupSeatH, math.max(hExp, hImp))
--- A refusal still reports in the note under the block.
-local ebImp, btnImp
-for _, c in ipairs(pframe.children) do
-    if c.kind == "EditBox" then ebImp = c end
-    if c.kind == "Button" and c._label and c._label:GetText() == "Import" then btnImp = c end
-end
+local ebImp = childOf("EditBox")
+local btnImp = childOf("Button", "Import")
+eq("S32 import box back at its seat",
+    ebImp and select(5, ebImp:GetPoint(1)), -44)
+eq("S32 import button back at its seat",
+    btnImp and select(5, btnImp:GetPoint(1)), -150)
+local noteRi = U.popupNote:GetRect()
+local blockRi = U.popupBlock:GetRect()
+local frameRi = pframe:GetRect()
+eq("S32 import note seats 10 under the button",
+    noteRi.top - btnImp:GetRect().bottom, 10)
+eq("S32 import block seats 10 under the note's reserve",
+    blockRi.top - noteRi.bottom, 10)
+eq("S32 import frame fitted to its stack", pframe:GetHeight(),
+    (blockRi.top - frameRi.top) + U.popupBlock:GetStringHeight() + 12)
+local hImp = pframe:GetHeight()
+-- A refusal still reports in the note, and moves nothing.
+local blockTopBefore = U.popupBlock:GetRect().top
 ebImp:SetText("not a build at all")
 btnImp:FireScript("OnClick")
 check("S32 a refusal's reason still lands in the note",
     (U.popupNote:GetText() or "") ~= "", U.popupNote:GetText())
 eq("S32 the block survives a refusal", U.popupBlock:GetText(), EXPECTED_IMPORT)
--- Save and Load: no block, controls unmoved, taller frame.
+check("S32 the refusal moves neither block nor frame",
+    U.popupBlock:GetRect().top == blockTopBefore
+    and pframe:GetHeight() == hImp)
+-- Save and Load: no block, fitted frames, standing shorter
+-- than the transfer popups.
 local okSaveOpen = pcall(function() U.OpenSave(tpage.left) end)
-check("S32 save popup opens in the taller frame", okSaveOpen
-    and U.popupBlock:GetText() == "" and pframe:GetHeight() == 300 + U.popupSeatH)
+check("S32 save popup carries no block", okSaveOpen
+    and U.popupBlock:GetText() == "")
+local hSave = pframe:GetHeight()
+eq("S32 save frame fitted to its stack", hSave,
+    (U.popupNote:GetRect().bottom - pframe:GetRect().top) + 12)
+check("S32 save stands shorter than the transfer popups",
+    hSave < hImp and hSave < hExp,
+    "save " .. hSave .. " vs import " .. hImp .. " / export " .. hExp)
 local okLoadOpen = pcall(function() U.OpenLoad(tpage.left) end)
-check("S32 load popup opens in the taller frame", okLoadOpen
-    and U.popupBlock:GetText() == "" and pframe:GetHeight() == 300 + U.popupSeatH)
+check("S32 load popup carries no block", okLoadOpen
+    and U.popupBlock:GetText() == "")
+local hLoad = pframe:GetHeight()
+eq("S32 load frame fitted to its stack", hLoad,
+    (U.popupNote:GetRect().bottom - pframe:GetRect().top) + 12)
 pframe:Hide()
 ITCH.Store.DeleteSave("talents", tpage.left.catalog.classFile, "S32 Save")
 
@@ -4628,7 +4703,7 @@ end
 resetTalents()
 eq("S32 no-lock sentence is Thaxtin's, word for word",
     tpage.guideText:GetText(),
-    "No build picked to follow yet. Press Lock on any build, and ITCH will point to the next talent that build takes as you level.")
+    "No build picked to follow yet. Press Follow on any build, and ITCH will point to the next talent that build takes as you level.")
 noOldWord("S32 no-lock sentence carries no old word", tpage.guideText:GetText())
 G.Unlock("legacy")
 U.RefreshAll("legacy")
@@ -4949,6 +5024,626 @@ end)()
     local emptyStr, emptyErr = IE.Encode("icyveins", catalog, Model.NewBuild("Empty", "sandbox"))
     check("S33 empty build declines rather than emit", emptyStr == nil, emptyStr)
     contains("S33 empty decline reason", emptyErr, "can't be placed in any legal order")
+end)()
+
+-- ===========================================================================
+-- S34 — 1.0.25: the FIX-1025 round (HQ cleared whole
+-- 2026-12-20; §1d struck, nine items standing). One block per
+-- item, asserting the brief's bench rows as RELATIONS read
+-- off the built window — seats against the stack, the tick
+-- against the Auto button, the marker against the tile —
+-- never copied constants where a relation exists. The
+-- standing rows this round re-pinned or retired are named
+-- where they stand (S20, S23, S24, S26, S27, S29, S30,
+-- S32); this section is the items' own proof.
+-- ===========================================================================
+;(function()
+local U = ITCH.UI
+local M = ITCH.Model
+local G = ITCH.Guide
+local Store = ITCH.Store
+local tpage = U.pages.talents
+local lpage = U.pages.legacy
+local pframe = U.popupTitle:GetParent()
+
+local function stripCodes(t)
+    return (tostring(t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+local function tipTextOf(btn)
+    btn:FireScript("OnEnter")
+    local parts = {}
+    if U.nodeTip then
+        for _, c in ipairs(U.nodeTip.children) do
+            if c.kind == "FontString" and c:IsShown() then
+                local t = c:GetText()
+                if t and t ~= "" then parts[#parts + 1] = t end
+            end
+        end
+    end
+    btn:FireScript("OnLeave")
+    return table.concat(parts, "\n")
+end
+local function pointOf(w)
+    local p = (w and w.points and w.points[1]) or {}
+    return p
+end
+
+-- ---------- §1a: the popup stack (the seats S32(d) asserts;
+-- here: Legacy's export, Load's fitted rows, the note's jobs)
+U.OpenExport(lpage.left)
+local shownFormats = {}
+local ebLeg
+for i = #pframe.children, 1, -1 do
+    local c = pframe.children[i]
+    if c.kind == "EditBox" and not ebLeg then ebLeg = c end
+    if c.kind == "Button" and c:IsShown() and c._label then
+        local t = c._label:GetText()
+        if t == "Wowhead" or t == "Icy Veins" or t == "Mobalytics"
+            or t == "Game string" or t == "ITCH string" then
+            shownFormats[#shownFormats + 1] = t
+        end
+    end
+end
+eq("S34 §1a legacy export offers the one format", #shownFormats, 1)
+eq("S34 §1a legacy export's format is the ITCH string",
+    shownFormats[1], "ITCH string")
+eq("S34 §1a legacy export box at its seat",
+    ebLeg and select(5, ebLeg:GetPoint(1)), -120)
+eq("S34 §1a legacy export block carries the brief's text",
+    U.popupBlock:GetText(),
+    "This is this panel's build, written out so you can share it or keep it.\n\nWowhead — a link that opens this build on that site.\nIcy Veins — a link that opens this build on that site.\nMobalytics — a link that opens this build on that site.\nGame string — the game's own format, the one the game's screens use.\nITCH string — ITCH's own, and it carries the build's name with it.\n\nPick a format, copy the whole text, and paste it where you want it: into a browser to see the build, into a note to keep it, or into ITCH's Import box — on any character — to bring the build back in.")
+-- Load fitted to its rows: two fresh saves, the note 10
+-- under the LAST row, the frame fitted to the note.
+local classKey = tpage.left.catalog.classFile
+local b34 = M.NewBuild("S34 seed", "sandbox")
+addN(b34, "Improved Corruption", 5)
+addN(b34, "Improved Life Tap", 2)
+addN(b34, "Improved Drains", 3)
+addN(b34, "Demonic Energies", 2)
+Store.SaveBuild("talents", classKey, "S34 One", b34)
+Store.SaveBuild("talents", classKey, "S34 Two", b34)
+U.OpenLoad(tpage.right)
+local lastLoadBtn
+for i = #pframe.children, 1, -1 do
+    local c = pframe.children[i]
+    if c.kind == "Button" and c:IsShown() and c._label
+        and c._label:GetText() == "Load" then
+        lastLoadBtn = c
+        break
+    end
+end
+check("S34 §1a load rows stand", lastLoadBtn ~= nil)
+if lastLoadBtn then
+    eq("S34 §1a load note seats 10 under the last row",
+        U.popupNote:GetRect().top - lastLoadBtn:GetRect().bottom, 10)
+end
+eq("S34 §1a load frame fitted to its stack", pframe:GetHeight(),
+    (U.popupNote:GetRect().bottom - pframe:GetRect().top) + 12)
+pframe:Hide()
+
+-- ---------- §1b: the minimap tick in the guide bar ----------
+for _, pg in ipairs({ tpage, lpage }) do
+    local tick = pg.minimapTick
+    local auto = pg.autoBtn
+    check("S34 §1b " .. pg.kind .. " tick's parent is the guide bar",
+        tick ~= nil and tick:GetParent() == pg.guideBar)
+    local tp = pointOf(tick)
+    check("S34 §1b " .. pg.kind .. " tick anchors to Auto's right edge",
+        tp.point == "TOPLEFT" and tp.rel == auto
+        and tp.relPoint == "TOPRIGHT" and tp.x == 8 and tp.y == 1)
+    local tr, ar = tick:GetRect(), auto:GetRect()
+    eq("S34 §1b " .. pg.kind .. " tick stands 8 right of Auto",
+        tr.left - ar.right, 8)
+    eq("S34 §1b " .. pg.kind .. " tick top relation to Auto",
+        tr.top, ar.top - 1)
+    local lp2 = pointOf(pg.minimapTickLabel)
+    check("S34 §1b " .. pg.kind .. " tick label keeps its relation",
+        lp2.point == "TOPLEFT" and lp2.rel == tick
+        and lp2.relPoint == "TOPRIGHT" and lp2.x == 2 and lp2.y == -4)
+    eq("S34 §1b " .. pg.kind .. " tick label text",
+        pg.minimapTickLabel:GetText(), "Show the minimap button")
+    eq("S34 §1b " .. pg.kind .. " tick label font",
+        pg.minimapTickLabel.template, "GameFontNormalSmall")
+end
+-- One key, two controls: a click writes the key and applies
+-- visibility; a page shown re-syncs its tick from the key.
+-- The button handle is this instance's own (Minimap.Create
+-- returns it): the suite loads the addon more than once and
+-- the ITCHMinimapButton global belongs to whichever instance
+-- created one last, so the global is not this instance's
+-- button.
+local mBtn34 = ITCH.Minimap.Create()
+Store.SetSetting("showMinimapButton", true)
+ITCH.Minimap.ApplyVisibility()
+tpage.minimapTick:SetChecked(false)
+tpage.minimapTick:FireScript("OnClick")
+eq("S34 §1b tick click writes the one key",
+    Store.GetSetting("showMinimapButton"), false)
+check("S34 §1b tick click hides the minimap button",
+    not mBtn34:IsShown())
+tpage.minimapTick:SetChecked(true)
+tpage.minimapTick:FireScript("OnClick")
+eq("S34 §1b tick click restores the key",
+    Store.GetSetting("showMinimapButton"), true)
+check("S34 §1b tick click shows the minimap button",
+    mBtn34:IsShown())
+Store.SetSetting("showMinimapButton", true)
+lpage.minimapTick:SetChecked(false)
+U.ShowPage("legacy")
+check("S34 §1b a page's tick re-syncs when its page is shown",
+    lpage.minimapTick:GetChecked() == true)
+U.ShowPage("talents")
+
+-- ---------- §1c: the house X on all four popups ----------
+local mainX
+for _, c in ipairs(U.frame.children) do
+    if c.template == "UIPanelCloseButton" then mainX = c break end
+end
+check("S34 §1c the main window's X is found", mainX ~= nil)
+local mainXP = pointOf(mainX)
+eq("S34 §1c main X seat relation",
+    mainXP.x, U.frame:GetWidth() - 34)
+eq("S34 §1c main X drop", mainXP.y, -6)
+for _, open in ipairs({ "OpenImport", "OpenExport", "OpenSave", "OpenLoad" }) do
+    U[open](tpage.right)
+    local x = U.popupCloseX
+    check("S34 §1c " .. open .. ": the X is the popup's child",
+        x ~= nil and x:GetParent() == pframe)
+    local xp = pointOf(x)
+    check("S34 §1c " .. open .. ": the X wears the main X's seat relation",
+        xp.point == "TOPLEFT" and xp.rel == pframe
+        and xp.relPoint == "TOPLEFT"
+        and xp.x == pframe:GetWidth() - 34 and xp.y == -6)
+    local labelledClose = false
+    for _, c in ipairs(pframe.children) do
+        if c.kind == "Button" and c._label
+            and c._label:GetText() == "Close" then
+            labelledClose = true
+        end
+    end
+    check("S34 §1c " .. open .. ": no Close-labelled button stands",
+        not labelledClose)
+    check("S34 §1c " .. open .. ": the frame stands shown",
+        pframe:IsShown())
+    x:FireScript("OnClick")
+    check("S34 §1c " .. open .. ": the X hides the frame",
+        not pframe:IsShown())
+end
+
+-- ---------- §1e: the doubled tail ----------
+local split34 = M.Split(b34, catalog)
+check("S34 §1e seed build splits 10 / 2 / 0",
+    split34[1] == 10 and split34[2] == 2 and split34[3] == 0,
+    split34[1] .. "/" .. split34[2] .. "/" .. split34[3])
+local suggested = M.AutoName(b34, catalog, "testing")
+eq("S34 §1e the suggested name is the premise",
+    suggested, "testing — Affliction — 10/2/0")
+tpage.right.catalog = catalog
+Store.SaveBuild("talents", classKey, suggested, b34)
+U.LoadSaveInto(tpage.right, suggested, false)
+local plainSug = stripCodes(tpage.right.titleLabel:GetText())
+eq("S34 §1e header under the suggested name is the name, once",
+    plainSug, suggested)
+eq("S34 §1e the tail stands exactly once",
+    select(2, plainSug:gsub(" — Affliction — ", "")), 1)
+Store.SaveBuild("talents", classKey, "testing", b34)
+U.LoadSaveInto(tpage.right, "testing", false)
+eq("S34 §1e bare name gains the tail in the header",
+    stripCodes(tpage.right.titleLabel:GetText()),
+    "testing — Affliction — 10/2/0")
+Store.SaveBuild("talents", classKey, "testing — Demonology — 14/17/0", b34)
+U.LoadSaveInto(tpage.right, "testing — Demonology — 14/17/0", false)
+eq("S34 §1e another build's tail stands whole and gains the true one",
+    stripCodes(tpage.right.titleLabel:GetText()),
+    "testing — Demonology — 14/17/0 — Affliction — 10/2/0")
+local b34e = M.Clone(b34)
+addN(b34e, "Soul Harvest", 1)
+Store.SaveBuild("talents", classKey, suggested, b34e)
+U.LoadSaveInto(tpage.right, suggested, false)
+eq("S34 §1e an edited save gains its new tail after its stored name",
+    stripCodes(tpage.right.titleLabel:GetText()),
+    suggested .. " — Affliction — 11/2/0")
+local listed = Store.ListSaves("talents", classKey)
+local stillThere = false
+for _, n in ipairs(listed) do if n == suggested then stillThere = true end end
+check("S34 §1e the stored name itself is never rewritten", stillThere)
+Store.DeleteSave("talents", classKey, suggested)
+Store.DeleteSave("talents", classKey, "testing")
+Store.DeleteSave("talents", classKey, "testing — Demonology — 14/17/0")
+Store.DeleteSave("talents", classKey, "S34 One")
+Store.DeleteSave("talents", classKey, "S34 Two")
+
+-- ---------- §1f: Follow everywhere ----------
+eq("S34 §1f follow button tooltip", tipTextOf(tpage.lockBtn),
+    "Follow a build as you level, or unfollow it.")
+eq("S34 §1f auto button tooltip", tipTextOf(tpage.autoBtn),
+    "Auto On sets a build to follow by itself and keeps pointing to the next talent. Auto Off never unfollows.")
+Store.SaveBuild("talents", classKey, "S34 Follow", b34)
+U.LoadSaveInto(tpage.right, "S34 Follow", true)
+eq("S34 §1f load-as-follow status",
+    tpage.right.status, "Save \"S34 Follow\" set as the build to follow.")
+G.Unlock("talents")
+U.OpenLoad(tpage.right)
+eq("S34 §1f load window's note", U.popupNote:GetText(),
+    "Load puts the build in this panel. Follow sets it as the build to follow instead.")
+pframe:Hide()
+Store.DeleteSave("talents", classKey, "S34 Follow")
+U.ShowPage("about")
+contains("S34 §1f about text follows in the new words",
+    U.aboutPage.box.text:GetText(), "follow a build as you level")
+check("S34 §1f about text carries no old wording",
+    not U.aboutPage.box.text:GetText():find("lock a build", 1, true))
+U.ShowPage("talents")
+-- The sweep: no player-facing string in the payload names
+-- the feature with the old word, outside the named
+-- survivors — three historical What's New entries and the
+-- one talent whose game name carries it. (The scanner is
+-- S32(e)'s, copied: it was local to that section.)
+local function literalsOf(text)
+    local lits, i, n = {}, 1, #text
+    while i <= n do
+        local c = text:sub(i, i)
+        local two = text:sub(i, i + 1)
+        if two == "--" then
+            if text:sub(i, i + 3) == "--[[" then
+                local j = text:find("]]", i + 4, true)
+                i = j and (j + 2) or (n + 1)
+            else
+                local j = text:find("\n", i, true)
+                i = j and (j + 1) or (n + 1)
+            end
+        elseif c == '"' or c == "'" then
+            local j, buf = i + 1, {}
+            while j <= n do
+                local d = text:sub(j, j)
+                if d == "\\" then
+                    buf[#buf + 1] = text:sub(j, j + 1)
+                    j = j + 2
+                elseif d == c then
+                    break
+                else
+                    buf[#buf + 1] = d
+                    j = j + 1
+                end
+            end
+            lits[#lits + 1] = table.concat(buf)
+            i = j + 1
+        elseif two == "[[" then
+            local j = text:find("]]", i + 2, true)
+            if j then
+                lits[#lits + 1] = text:sub(i + 2, j - 1)
+                i = j + 2
+            else
+                i = n + 1
+            end
+        else
+            i = i + 1
+        end
+    end
+    return lits
+end
+local LOCK_SURVIVORS = {
+    ["Following a build is called following now, everywhere — the old word is gone from ITCH's sentences, buttons and notes. Lock a build and ITCH points to the next talent that build takes as you level."] = true,
+    ["The guide reads as one plain sentence that names the next point, its button says Lock or Unlock, and the level slider appears only while a guide is locked. Hovering a talent shows its name in gold, its rank, and what it does, in the same shape as the summary lines."] = true,
+    ["Lock a build to follow and ITCH shows your progress toward it and points to the next talent; a level slider shows which of its talents a character of a given level would have reached."] = true,
+    ["Reduces the cooldown of your Felhunter's Spell Lock by %d sec."] = true,
+}
+local function hasLockWord(lit)
+    for run in lit:lower():gmatch("[%a]+") do
+        if run == "lock" or run == "locks" or run == "locked"
+            or run == "locking" or run == "unlock"
+            or run == "unlocks" or run == "unlocked" then
+            return true
+        end
+    end
+    return false
+end
+local sweepFiles = {
+    "Core.lua", "Titan.lua", "Store.lua", "Log.lua", "Adapter.lua", "Model.lua", "EffectDB.lua",
+    "EffectDB_Warlock.lua", "EffectDB_Legacy.lua", "Summary.lua",
+    "Guide.lua", "ImportExport.lua", "UI.lua", "Minimap.lua",
+}
+local offenders, survivorsFound = {}, 0
+for _, file in ipairs(sweepFiles) do
+    local fh = io.open(file, "rb")
+    local text = fh and fh:read("a") or ""
+    if fh then fh:close() end
+    for _, lit in ipairs(literalsOf(text)) do
+        if hasLockWord(lit) then
+            if LOCK_SURVIVORS[lit] then
+                survivorsFound = survivorsFound + 1
+            else
+                offenders[#offenders + 1] = file .. ": " .. lit:sub(1, 60)
+            end
+        end
+    end
+end
+eq("S34 §1f sweep finds no site outside the survivors",
+    #offenders, 0, table.concat(offenders, " | "))
+eq("S34 §1f sweep finds every survivor", survivorsFound, 4)
+
+-- ---------- §1g: the seat rule ----------
+local liveSeat = M.NewBuild("Live", "live")
+tpage.right:SetBuild(liveSeat)
+eq("S34 §1g a live seating converts at the right panel's seat",
+    tpage.right.build.source, "sandbox")
+eq("S34 §1g the conversion wears the startup label",
+    tpage.right.build.label, "Sandbox — copy of your live build")
+check("S34 §1g the converted copy is editable",
+    tpage.right:IsEditable())
+local liveLegacySeat = M.NewBuild("Live Legacy", "live")
+lpage.right:SetBuild(liveLegacySeat)
+eq("S34 §1g the legacy conversion wears its startup label",
+    lpage.right.build.label, "Sandbox — copy of your live Legacy")
+tpage.left:SetBuild(M.NewBuild("Live", "live"))
+eq("S34 §1g the left panel's seatings are untouched",
+    tpage.left.build.source, "live")
+local savedSeat = M.NewBuild("My Save", "saved")
+tpage.right:SetBuild(savedSeat)
+check("S34 §1g a save keeps its identity at the seat",
+    tpage.right.build.source == "saved"
+    and tpage.right.build.label == "My Save")
+local impSeat = M.NewBuild("Imported — x", "imported")
+tpage.right:SetBuild(impSeat)
+check("S34 §1g an import keeps its identity at the seat",
+    tpage.right.build.source == "imported"
+    and tpage.right.build.label == "Imported — x")
+-- Clicks: the right panel's click is an edit attempt; the
+-- left's refusal stands.
+U.LoadLiveInto(tpage.left)
+local convCopy = M.Clone(tpage.left.build)
+tpage.right.catalog = catalog
+tpage.right:SetBuild(convCopy)
+local isbNode = catalog.nodes[F.warlockByName["Improved Shadow Bolt"]]
+local rankBefore = M.GetRank(tpage.right.build, isbNode.ID)
+tpage.right:OnTileClick(isbNode, "LeftButton")
+check("S34 §1g a right-panel click is judged by the edit rules",
+    M.GetRank(tpage.right.build, isbNode.ID) == rankBefore + 1
+    and tpage.right.status
+        ~= "That panel holds your live build — copy it to the other panel to plan changes.",
+    tpage.right.status)
+local leftRankBefore = M.GetRank(tpage.left.build, isbNode.ID)
+tpage.left:OnTileClick(isbNode, "LeftButton")
+eq("S34 §1g the left panel's refusal stands",
+    tpage.left.status,
+    "That panel holds your live build — copy it to the other panel to plan changes.")
+eq("S34 §1g the left panel's build is unedited",
+    M.GetRank(tpage.left.build, isbNode.ID), leftRankBefore)
+-- Copy across, under the rule: the copy of the live build
+-- lands as the sandbox copy, points whole.
+tpage.right:SetBuild(M.NewBuild("Empty", "sandbox"))
+tpage.left.copyBtn:FireScript("OnClick")
+eq("S34 §1g copy across lands as the sandbox copy",
+    tpage.right.build.label, "Sandbox — copy of your live build")
+eq("S34 §1g copy across carries the points whole",
+    M.PointsPlaced(tpage.right.build), M.PointsPlaced(tpage.left.build))
+-- The follow target is not a seating: locking the live
+-- build itself, then seating around it, leaves the target
+-- whole — the follow reads complete against it.
+G.Lock("talents", tpage.left.build, "S34 live target")
+tpage.right:SetBuild(M.Clone(tpage.left.build))
+local tgt = G.Target("talents")
+check("S34 §1g the follow target is never converted",
+    tgt ~= nil and M.PointsPlaced(tgt) == M.PointsPlaced(tpage.left.build))
+U.RefreshAll("talents")
+contains("S34 §1g the follow still reads against the live build",
+    tpage.guideText:GetText(), "Follow complete")
+G.Unlock("talents")
+U.RefreshAll("talents")
+
+-- ---------- §1h: the next-point marker is the game's glow ----------
+local guideBuild = M.Clone(tpage.left.build)
+guideBuild.source = "sandbox"
+do
+    local added, progress = 0, true
+    while added < 5 and progress do
+        progress = false
+        for _, nodeID in ipairs(catalog.nodeOrder) do
+            if added >= 5 then break end
+            if catalog.nodes[nodeID].groupIndex == 1
+                and M.TryAddPoint(catalog, guideBuild, nodeID) then
+                added = added + 1
+                progress = true
+            end
+        end
+    end
+end
+G.Lock("talents", guideBuild, "S34 follow build")
+U.RefreshAll("talents")
+local marked, markedCount, unmarked = nil, 0, nil
+for _, tile in pairs(tpage.left.tiles) do
+    if tile.highlight:IsShown() then
+        marked = tile
+        markedCount = markedCount + 1
+    elseif not unmarked then
+        unmarked = tile
+    end
+end
+eq("S34 §1h exactly one tile wears the marker", markedCount, 1)
+check("S34 §1h a marked tile stands", marked ~= nil)
+if marked then
+    local hl = marked.highlight
+    eq("S34 §1h marker atlas is the game's own glow",
+        hl.atlasName, "talents-node-square-greenglow")
+    eq("S34 §1h marker wears the ADD blend", hl.blendMode, "ADD")
+    check("S34 §1h marker is no stretched file texture",
+        hl.texturePath == nil)
+    check("S34 §1h marker does not blanket the tile",
+        hl.allPoints ~= true)
+    local hr, tr2 = hl:GetRect(), marked:GetRect()
+    eq("S34 §1h marker centre is the tile's centre (x)",
+        (hr.left + hr.right) / 2, (tr2.left + tr2.right) / 2)
+    eq("S34 §1h marker centre is the tile's centre (y)",
+        (hr.top + hr.bottom) / 2, (tr2.top + tr2.bottom) / 2)
+    check("S34 §1h halo stands proud of the tile",
+        hl:GetWidth() > marked:GetWidth()
+        and math.abs(hl:GetWidth() - marked:GetWidth() * 62 / 36) < 1,
+        "halo " .. hl:GetWidth() .. " over tile " .. marked:GetWidth())
+    check("S34 §1h marker draws under the rank text",
+        (hl.drawSubLevel or 0) < (marked.rankText.drawSubLevel or 0),
+        "marker " .. tostring(hl.drawSubLevel)
+        .. " vs rank " .. tostring(marked.rankText.drawSubLevel))
+    local pulse = marked.highlightPulse
+    check("S34 §1h the pulse is playing on the marked tile",
+        pulse ~= nil and pulse.playing == true)
+    if pulse then
+        eq("S34 §1h the pulse repeats", pulse.looping, "REPEAT")
+        eq("S34 §1h the pulse has its two fades", #pulse.animations, 2)
+        local a1, a2 = pulse.animations[1], pulse.animations[2]
+        check("S34 §1h the pulse is the SelectableGlow register",
+            a1 ~= nil and a2 ~= nil
+            and a1.fromAlpha == 0 and a1.toAlpha == 0.15
+            and a1.duration == 1 and a1.order == 1
+            and a2.fromAlpha == 0.15 and a2.toAlpha == 0
+            and a2.duration == 1 and a2.order == 2)
+    end
+end
+if unmarked then
+    check("S34 §1h an unmarked tile's marker sleeps",
+        not unmarked.highlight:IsShown()
+        and not (unmarked.highlightPulse
+            and unmarked.highlightPulse.playing))
+end
+G.Unlock("talents")
+U.RefreshAll("talents")
+U.RefreshAll("legacy")
+local anyLegacyTile
+for _, tile in pairs(lpage.left.tiles) do anyLegacyTile = tile break end
+check("S34 §1h legacy tiles are built through the same construction",
+    anyLegacyTile ~= nil
+    and anyLegacyTile.highlight.atlasName
+        == "talents-node-square-greenglow"
+    and anyLegacyTile.highlight.blendMode == "ADD")
+
+-- ---------- §1i: the panel button stacks ----------
+local stacks = {
+    left = { "copyBtn", "exportBtn", "saveBtn" },
+    right = { "clearBtn", "undoBtn", "importBtn", "exportBtn",
+        "saveBtn", "loadBtn" },
+}
+local gone = {
+    left = { "liveBtn", "clearBtn", "undoBtn", "moreBtn",
+        "importBtn", "loadBtn" },
+    right = { "liveBtn", "copyBtn", "moreBtn" },
+}
+for _, pg in ipairs({ tpage, lpage }) do
+    for _, side in ipairs({ "left", "right" }) do
+        local p = pg[side]
+        local present = true
+        for _, f in ipairs(stacks[side]) do
+            if p[f] == nil then present = false end
+        end
+        check("S34 §1i " .. pg.kind .. " " .. side
+            .. " stack stands whole", present)
+        local absent = true
+        for _, f in ipairs(gone[side]) do
+            if p[f] ~= nil then absent = false end
+        end
+        check("S34 §1i " .. pg.kind .. " " .. side
+            .. " removed buttons are gone", absent)
+        -- Order down the column, and the centring relation:
+        -- the margin above the first button equals the margin
+        -- below the last, both read off the built buttons.
+        local first = p[stacks[side][1]]
+        local last = p[stacks[side][#stacks[side]]]
+        local descending = true
+        local prevY
+        for _, f in ipairs(stacks[side]) do
+            local y = pointOf(p[f]).y
+            if prevY and not (y < prevY) then descending = false end
+            prevY = y
+        end
+        check("S34 §1i " .. pg.kind .. " " .. side
+            .. " stack stands in its order", descending)
+        eq("S34 §1i " .. pg.kind .. " " .. side
+            .. " stack is vertically centred",
+            -pointOf(first).y,
+            U.PANEL_H + pointOf(last).y - 22)
+    end
+end
+check("S34 §1i the More construction is gone whole",
+    U.moreMenu == nil and U.ToggleMoreMenu == nil
+    and U.HideMoreMenu == nil)
+-- Bindings: every opener button opens its own popup for its
+-- own panel.
+local binds = {
+    { tpage.right.importBtn, "Import a build into the right panel" },
+    { tpage.right.exportBtn, "Export the right panel's build" },
+    { tpage.right.saveBtn, "Save the right panel's build" },
+    { tpage.right.loadBtn, "Load a saved build into the right panel" },
+    { tpage.left.exportBtn, "Export the left panel's build" },
+    { tpage.left.saveBtn, "Save the left panel's build" },
+}
+for _, b in ipairs(binds) do
+    b[1]:FireScript("OnClick")
+    eq("S34 §1i binding opens its popup: " .. b[2],
+        U.popupTitle:GetText(), b[2])
+    pframe:Hide()
+end
+-- Tooltips: the brief's words on every stack button.
+local tips = {
+    { tpage.left.copyBtn, "Copy your live build into the right panel, as a sandbox copy you can plan in." },
+    { tpage.left.exportBtn, "Write your live build out to share or keep." },
+    { tpage.left.saveBtn, "Save your live build under a name." },
+    { tpage.right.clearBtn, "Empty this panel. Undo brings the build back." },
+    { tpage.right.undoBtn, "Take back the last change in this panel." },
+    { tpage.right.importBtn, "Bring a build into this panel from a link or string." },
+    { tpage.right.exportBtn, "Write this panel's build out to share or keep." },
+    { tpage.right.saveBtn, "Save this panel's build under a name." },
+    { tpage.right.loadBtn, "Load a saved build into this panel." },
+    { lpage.left.copyBtn, "Copy your live build into the right panel, as a sandbox copy you can plan in." },
+    { lpage.right.loadBtn, "Load a saved build into this panel." },
+}
+for _, t in ipairs(tips) do
+    eq("S34 §1i tooltip: " .. t[2]:sub(1, 32), tipTextOf(t[1]), t[2])
+end
+eq("S34 §1i the left Copy keeps its arrow",
+    tpage.left.copyBtn:GetText(), "Copy >")
+
+-- ---------- §1j: the explanation line ----------
+local EXPLAIN = "Follow keeps one build as your target, and ITCH marks where its next point goes. Auto picks that target for you, from the build in front of you."
+for _, pg in ipairs({ tpage, lpage }) do
+    local ex = pg.guideExplain
+    check("S34 §1j " .. pg.kind .. " line stands in the guide bar",
+        ex ~= nil and ex:GetParent() == pg.guideBar)
+    eq("S34 §1j " .. pg.kind .. " line is the brief's text",
+        ex and ex:GetText(), EXPLAIN)
+    eq("S34 §1j " .. pg.kind .. " line font",
+        ex and ex.template, "GameFontNormal")
+    eq("S34 §1j " .. pg.kind .. " line spans the bar's width",
+        ex and ex:GetWidth(), pg.guideBar:GetWidth())
+    local oneLine = pg.frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    oneLine:SetWidth(ex:GetWidth())
+    oneLine:SetText("x")
+    eq("S34 §1j " .. pg.kind .. " line stands on one line",
+        ex:GetStringHeight(), oneLine:GetStringHeight())
+    oneLine:Hide()
+    eq("S34 §1j " .. pg.kind .. " bar grew by the line plus its gap",
+        pg.guideBar:GetHeight() - 66, ex:GetStringHeight() + 4)
+    local barP = pointOf(pg.guideBar)
+    local panP = pointOf(pg.left.frame)
+    eq("S34 §1j " .. pg.kind .. " panels seat off the bar's bottom",
+        panP.y, barP.y - pg.guideBar:GetHeight() - 6)
+end
+U.SetBandExpanded(tpage, false)
+local growth = tpage.guideExplain:GetStringHeight() + 4
+eq("S34 §1j the standing band yields the growth",
+    tpage.bandBox.scroll:GetHeight(), U.BAND_H - growth)
+eq("S34 §1j the band's bottom does not move",
+    tpage.frame:GetRect().bottom
+        - tpage.bandBox.scroll:GetRect().bottom, 28)
+-- Static: the line is no follow state's business.
+local beforeText = tpage.guideExplain:GetText()
+G.Lock("talents", guideBuild, "S34 static check")
+U.RefreshAll("talents")
+check("S34 §1j the line stands in the locked state",
+    tpage.guideExplain:IsShown()
+    and tpage.guideExplain:GetText() == beforeText)
+G.Unlock("talents")
+U.RefreshAll("talents")
+check("S34 §1j the line stands in the unlocked state",
+    tpage.guideExplain:IsShown()
+    and tpage.guideExplain:GetText() == beforeText)
 end)()
 
 -- ===========================================================================

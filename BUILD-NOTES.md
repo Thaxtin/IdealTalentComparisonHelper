@@ -4477,3 +4477,363 @@ nothing toggled; its header now reads 1.0.24.
 - Titan.lua (unopened; the parked menu build carries
   its items).
 - Publishing (not asked, not done).
+
+## 1.0.25 — 2026-12-20 (FIX-1025-BRIEF.md, HQ cleared whole; §1d struck)
+
+Nine standing items, all in UI.lua except where noted.
+§1d (the More menu's outside-click dismissal) does NOT
+build — it was struck at clearance, and its subject is
+removed whole by §1i.
+
+1. **§1a Popup restructure.** The four popups are fitted
+   per popup again. The working parts return to their
+   pre-1.0.23 seats (Export: format buttons −44, box −120;
+   Import: box −44, button −150; Save: name box −44, Save
+   button −84; Load: rows from −44 at the 26 pitch under
+   the standing cap). The note joins the stack 10 below
+   the last working part's bottom, RESERVING two lines at
+   GameFontNormalSmall/532 whether or not its text fills
+   them (the note FontString carries the reserve as its
+   height, so the reserve's bottom is a real stack edge);
+   the instruction block seats 10 below the reserve at
+   GameFontNormal; the frame's height is the stack's
+   bottom + 12, set per opener by the new PopupFit. The
+   export block is line-broken (one format per line) with
+   only the brief's flagged connective movements; the
+   import block's text is byte-identical to 1.0.24's.
+   `UI.popupSeatH` and the one-shared-seat construction
+   die; the two block heights and the note reserve are
+   measured once at GetPopup on scratch FontStrings.
+   With no saves, Load's note seats where the first row
+   would have seated (−44).
+2. **§1b Minimap tick to the guide bar.** The tick is
+   built per panel page in BuildGuideBar: a
+   UICheckButtonTemplate CheckButton (24×24) anchored
+   TOPLEFT to the page's Auto button's TOPRIGHT + (8, 1),
+   its label at the tick's TOPRIGHT + (2, −4),
+   GameFontNormalSmall, "Show the minimap button". Same
+   store key, default and ApplyVisibility call as the
+   footer tick made; each page's tick re-syncs from the
+   key in ShowPage. The window-level construction and
+   the UI.minimapTick / UI.minimapTickLabel exposures
+   are removed, and SetBandExpanded's re-anchor block
+   with them — the band can no longer reach the tick.
+3. **§1c House X on all four popups.** A
+   UIPanelCloseButton at TOPLEFT (frame width − 34, −6)
+   — the main panel X's seat relation exactly — hides
+   the popup frame; the labelled Close button is
+   removed. Exposed as UI.popupCloseX, like the other
+   popup parts.
+4. **§1e Doubled tail.** In Refresh's saved branch, the
+   tail AutoName is about to append for the build as it
+   stands is recomputed (AutoName with an empty first
+   segment returns exactly the appended part); when the
+   stored label ends with that exact string, the first
+   segment is the label minus it, and the composition
+   appends it back — header == stored name, tail once,
+   the colour boundary where a bare-named save puts it.
+   Bare names, other builds' tails and edited saves
+   stand whole and gain the true tail. Stored names are
+   never rewritten.
+5. **§1f Follow everywhere.** The seven enumerated
+   sites: the panel button reads Follow / Unfollow; its
+   tooltip "Follow a build as you level, or unfollow
+   it."; the top sentence's "Press Follow"; the
+   load-as-follow status "set as"; the Load note's
+   "Follow sets it"; the Auto tooltip's new wording;
+   the About text's "follow a build as you level". The
+   survivors stand untouched: the three historical
+   What's New entries (Core.lua), "Spell Lock"
+   (EffectDB_Warlock.lua), InCombatLockdown. Code
+   identifiers (Guide.Lock, page.lockBtn) do not rename.
+6. **§1g The seat rule.** At Panel:SetBuild: a
+   live-sourced build seating in the right panel is
+   converted at the seat — a clone with source "sandbox"
+   and the startup label for the panel's kind
+   ("Sandbox — copy of your live build" / "Sandbox —
+   copy of your live Legacy"). Left seatings and every
+   other source are untouched; the follow target is not
+   a seating and is never converted (a bench row locks
+   the live build itself and seats around it). The
+   OnTileClick live refusal now stands for the left
+   panel only; a right-panel click is judged by the
+   edit rules. EnsurePageLoaded was NOT folded (it
+   seats sandbox builds only); Panel:Undo assigns
+   directly and can never restore a live build into the
+   right panel — its stack only ever holds that panel's
+   own seatings and edits, all post-rule.
+7. **§1h The marker is the game's own glow.** The
+   tile's highlight is now the ClassTalents
+   SelectableGlow construction, verified against the
+   client source on disk (Blizzard_TalentButtonArt.xml
+   / Blizzard_ClassTalentButtonTemplates.xml): atlas
+   talents-node-square-greenglow, ADD blend, CENTRE on
+   the tile, 69px at the 40px tile (the template's
+   62-over-36 proportion, computed from the tile size),
+   OVERLAY 0 under the rank text's new OVERLAY 2, and a
+   repeating alpha pulse in the SelectableGlow register
+   (0 → 0.15 over 1s OUT, back over 1s IN), played while
+   the marker is shown. The ActionButton border file is
+   retired from the tile. The corner-badge fallback was
+   NOT invoked — the brief reserves the atlas question
+   to Thaxtin's §3 live check.
+8. **§1i Panel button layout.** Panel.new builds per
+   side from a defs list. LEFT: Copy ("Copy >", its
+   handler verbatim, new tooltip), Export, Save.
+   RIGHT: Clear, Undo (handlers and tooltips verbatim —
+   the 1.0.12 fix rides along), Import, Export, Save,
+   Load — the dead menu's order, each opener bound to
+   the right panel, tooltips as briefed. The Live
+   buttons, the right's Copy, the left's Clear/Undo and
+   the More construction (GetMoreMenu / ToggleMoreMenu
+   / HideMoreMenu, and ShowPage's dismissal call) are
+   removed whole. Stacks are built at the standing
+   54-wide / 26-pitch and vertically centred: the first
+   button's offset derives from the stack's own span —
+   left −200, right −161 at the 474 column. One
+   construction, both tabs.
+9. **§1j The explanation line.** A static GameFontNormal
+   line in the guide bar, both tabs, the brief's exact
+   text, left-aligned at bar x 0 with its top at −64,
+   spanning the bar's width read from the bar itself.
+   UI.Build measures it once on a scratch FontString
+   before sizing anything; the growth (height + 4) is
+   applied to FIXED_STACK derived from the base stack
+   (see judgement call 2), the bar stands 66 + growth,
+   the panels and columns seat at −(76 + growth), the
+   band heading and band ride down by the growth, and
+   the band's standing height falls by the growth with
+   its bottom unmoved. RefreshGuideBar never touches
+   the line; it stands in every follow state.
+
+### In-build judgement calls, surfaced plainly
+
+1. **The "press Live on a panel" sentence — built as
+   briefed, flagged for HQ.** RefreshGuideBar's
+   locked-but-no-status sentence still reads "Following:
+   … — press Live on a panel to see your progress toward
+   it." It names a button §1i removes. The brief does
+   not enumerate the string (§1f's seven sites do not
+   include it, and §2 protects the follow sentences as
+   §1f leaves them), so it was NOT rewritten. The state
+   is nearly unreachable after §1i — the left panel
+   always holds the live build after first load, so the
+   no-status sentence needs a follow locked while NEITHER
+   panel holds live — but S32 pins the sentence verbatim
+   in a test-driven state, so the words stand in the
+   payload until HQ directs a replacement.
+2. **The FIXED_STACK growth is derived, not
+   accumulated.** The first implementation added the
+   growth into the file-local FIXED_STACK inside
+   UI.Build; the suite's frame-reset sections (which
+   nil UI.frame and rebuild) exposed it — each rebuild
+   shrank the band by another growth. The shipped
+   construction derives the grown stack from the base
+   (WIN_H − BAND_H) on every build, so any number of
+   builds produce the identical window. The client
+   builds once; the bench's rebuilds are the stricter
+   standard and the code meets it.
+3. **The version surfaces ride the standing pattern.**
+   The brief drafts no What's New text; the per-build
+   pattern (1.0.24's self-check, points 1–2) carries
+   them: a 1.0.25 What's New entry written in the
+   player's register — worded to keep both standing
+   word sweeps clean (it names the follow feature only
+   as Follow, and does not use the retired guide word)
+   — the CHANGELOG section carrying its words verbatim
+   (verified line for line), the README status line,
+   and the DEFAULTS header. No default value moved.
+4. **The harness learned one anchor pair.** §1b's tick
+   anchors TOPLEFT→TOPRIGHT, a pair the harness's
+   GetRect did not model (it fell to a wrong default).
+   The branch now models the client's geometry for the
+   pair (left = relative right + x, top = relative
+   top − y), commented in the harness's own style; the
+   pair's only earlier users (the node tooltip, the
+   banner centre slice) assert no rect through it, so
+   no standing row moved.
+5. **Standing rows re-pinned or retired, each named.**
+   S20: the footer/tick row re-expresses as the footer
+   reserve holding nothing, the tick parented to the
+   talents guide bar. S22(e): the pre-read proof
+   re-points at the LEFT panel (its right-panel live
+   seating is the abolished pattern). S23(d): the left
+   panels' Clear/Undo rows retire with their buttons;
+   the right panels' rows carry Clear and Undo on both
+   tabs, undo-after-clear included. S23(e): the panel
+   seat re-pins to the relation (bar bottom − 6).
+   S24: the swapped-arrangement block is replaced —
+   that arrangement is what §1g abolishes; the heading
+   derivation is proven on an imported right panel.
+   S26: the census rewrites to the §1i stacks; the band
+   pins carry the growth; (d) re-pins to Follow /
+   Unfollow; (e)'s More rows retire, its hover rows
+   re-point at the left Copy. S27: the tick-distance
+   rows re-express as the page tick's rect identical
+   standing / expanded / collapsed; the expanded-band
+   pin carries the growth. S29: the stack local carries
+   the growth (the four band rows are its relations,
+   unchanged in shape). S30(c): the parenting and width
+   rows re-pin per side; the right copy-label row and
+   the More anchor rows retire; the shift row
+   re-expresses (the band's two shares are 26 less the
+   growth; the tree's and panel's stand); the binding
+   rows re-prove on the surviving buttons, the left's
+   Clear/Undo and both Live rows and the right-to-left
+   Copy row retired. S32(d): rewritten whole per the
+   brief's direction; S32(e): the no-lock sentence pin
+   re-pins "Press Lock" → "Press Follow" (bookkeeping
+   under §1f). Version pins (S11, S12, S14, S20) move
+   to 1.0.25 as every round's do.
+
+### Bench rows (S34, new; suite 1214 → 1347, +133 net)
+
+Per item, as relations read off the built window: §1a —
+Legacy's one-format export at its seats, Load fitted to
+its rows (note 10 under the last row, frame = stack +
+12), on top of S32(d)'s rewritten seat/fit/shortness
+rows. §1b — per page: parentage, the anchor record
+(TOPLEFT→TOPRIGHT, 8, 1), the rect relations against
+Auto, the label's kept relation and text; the click
+writing the one key and applying visibility both ways
+(read through this instance's own Minimap.Create
+handle — the suite loads the addon more than once and
+the ITCHMinimapButton global belongs to whichever
+instance created one last); the shown page's tick
+re-syncing from the key. §1c — per popup: the X's
+parentage, its seat relation read against both frames'
+widths, no Close-labelled button among the children,
+the X hiding the frame. §1e — the four name cases
+(suggested name whole and once, bare name, another
+build's tail, an edited save) plus the stored name
+never rewriting. §1f — both tooltips verbatim, the
+load-as-follow status, the Load note, the About text,
+and the word sweep over every payload literal (a
+maximal letter-run match, so "Warlock" never
+false-fires): no site outside the four named survivors,
+and all four survivors found. §1g — conversion at the
+seat on both tabs with the startup labels, left
+untouched, saves and imports keeping identity, the
+right click judged by the edit rules, the left refusal
+standing, copy-across landing as the sandbox copy with
+its points whole, the follow target never converted.
+§1h — exactly one marked tile; atlas, blend, no file
+texture, no blanket anchor; centre == centre on both
+axes; the halo proud at the template proportion; the
+marker under the rank text; the pulse playing with the
+SelectableGlow's two fades; an unmarked tile's marker
+asleep; Legacy tiles through the same construction.
+§1i — the census on both pages, the stacks' order, the
+centring equality per stack, the More construction
+gone whole, all six opener bindings by popup title, all
+eleven tooltip texts verbatim. §1j — per page: the
+line's parentage, text, font, width == the bar's, one
+line's height against a fresh one-line string, the
+bar's growth == the line + 4, the panels seated off
+the bar's bottom; the standing band == BAND_H −
+growth with its bottom 28 off the page's bottom; the
+line static across a lock/unlock cycle.
+
+### Sabotage evidence
+
+On scratch copies (deleted after), one per item, each
+failing BY NAME: §1a — the block reseated at the old
+under-title seat: "S32 export block seats 10 under the
+note's reserve" and its import twin fail, with the
+shortness row beside them. §1b — the tick reparented to
+the window frame: "S34 §1b talents tick's parent is the
+guide bar" (and legacy, and S20's re-pointed row) fail.
+§1c — the X reseated at the old Close seat: "the X
+wears the main X's seat relation" fails on all four
+popups. §1e — the suppression removed: "S34 §1e header
+under the suggested name is the name, once" fails
+showing the doubled tail ("testing — Affliction —
+10/2/0 — Affliction — 10/2/0"). §1f — "Press Lock"
+restored at the sentence: the S32 verbatim pin and
+"S34 §1f sweep finds no site outside the survivors"
+fail. §1g — the seat conversion disabled: the §1g
+conversion, label and copy-across rows fail (and S30's
+re-pointed copy row with them). §1h — the marker
+restored to the full-tile border form, blend call
+removed with it: the atlas, blend, file-texture and
+halo-width rows fail. §1i — a "Live" button restored to
+the left stack: the S26 and S34 census rows fail on
+both pages, the centring rows with them. §1j — the
+line edited to repeat the sentence's clause: "S34 §1j
+talents line is the brief's text" (and legacy) fail.
+The real tree re-verified green (1347/0) after the
+scratch copies were deleted.
+
+## Shared self-check (six points)
+
+1. Displayed versions read from the .toc, none
+   hand-typed; the .toc Version field reads 1.0.25.
+   PASS.
+2. README status line reads "version 1.0.25";
+   CHANGELOG carries a 1.0.25 section whose words are
+   the What's New 1.0.25 entry's, verbatim (verified
+   line for line). PASS.
+3. Regression suite ran whole, from its recorded
+   durable home (tests/run.lua in this folder): 1347
+   passed, 0 failed (1214/0 at the round's start). PASS.
+4. Build matches the settled record: FIX-1025-BRIEF.md
+   item for item — the nine standing items as written,
+   §1d struck and unbuilt. Adapter.lua, Model.lua,
+   Titan.lua, Summary.lua and ImportExport.lua are
+   byte-identical to 1.0.24 (md5 665bee7f…, 7cd90ad0…,
+   4f49c18f…, 12750470…, c01cf50c…) — §2's unopened
+   files unopened; UI.lua is the payload file the round
+   moves (Core.lua carries only the What's New entry);
+   every bench row is a relation; every named sabotage
+   fails by name; luacheck 0 errors on all 17 files
+   (423 warnings — the growth over 1.0.24's 406 is
+   long-literal lines in the new S34 test code and the
+   What's New entry, the standing class); the write-call
+   grep stays empty; no SlashCmdList assignment in the
+   payload; no ▸/◂ anywhere. The one point of the
+   brief's letter not taken — none; the one discovery
+   beyond it (the "press Live on a panel" sentence) is
+   recorded above as judgement call 1, built as briefed
+   and flagged for HQ rather than silently rewritten.
+   PASS.
+5. Open items match reality: 1.0.25's live proof rides
+   Thaxtin's next pull (the brief's §3 list — popup
+   shapes and the X, the tick beside Auto on both tabs,
+   the header tail once, Follow/Unfollow wording,
+   copy-across landing editable, the button census and
+   centred stacks, the explanation line, and FIRST the
+   marker: whether an addon texture can SetAtlas
+   talents-node-square-greenglow on this client — if it
+   cannot, §1h returns to the desk with the corner
+   badge as the brief's named fallback, HQ's call, not
+   the builder's). The Lab's enriched catalog record
+   (names + conditions) is still owed; the fixture's
+   modelled gates are replaced when it lands. The
+   Apply build follows as its own gated build; GAP 3 /
+   GAP 4 still gate any publish. PASS.
+6. Non-shipping build carries the lean log: Log.lua
+   untouched and still wired; this build adds no note
+   kinds and removes none. PASS.
+
+## Fidelity note (against SCOPE-LEDGER.md)
+
+The round's ledger amendments are filed as the dated
+2026-12-20 (build 1.0.25) entry: L02, L03, L04, L05,
+L08, L09 and L42 amended as recorded there; L06, L07,
+L20, L24, L29 and L35 stand with the notes that entry
+carries (L20's highlight form, L29's new mirror
+contents, L35's tick seat). DEFAULTS.md re-checked:
+no default value moved — the minimap tick keeps its
+key, its default and its behaviour; only its seat
+moved, which is presentation, not a default. Its
+header now reads 1.0.25.
+
+## Not in this build
+
+- §1d (struck at clearance; its subject removed by §1i).
+- Apply / any write path (its own gated build, next).
+- The "press Live on a panel" sentence (judgement
+  call 1 — HQ's to direct).
+- Titan.lua (unopened; the parked menu build carries
+  its items).
+- Publishing (not asked, not done).
