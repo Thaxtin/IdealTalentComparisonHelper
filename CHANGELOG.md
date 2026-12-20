@@ -1,5 +1,9 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.15
+
+The tooltip that appears when you hover a talent or a Legacy perk now re-checks the window's height every time it appears, so it always draws on top of the window.
+
 ## 1.0.14
 
 Hovering a talent or a Legacy perk now shows its tooltip on a small panel of the addon's own that always draws on top of the window — its name, its rank and what it does, readable over the panel instead of hidden behind it.

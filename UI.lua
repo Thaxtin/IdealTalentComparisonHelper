@@ -358,7 +358,20 @@ local CELL_W, CELL_H = 52, 48
 -- underlay at + 99, shown on tile enter and hidden on tile
 -- leave, anchored beside the hovered tile and clamped to the
 -- screen. It never takes the mouse, so drifting onto it can
--- never fire the tile's leave and flicker. The CONTENT is what
+-- never fire the tile's leave and flicker.
+--
+-- 1.0.15 — the offset is RE-ASSERTED on every hover, not set
+-- once at build. 1.0.14 measured the panel's level when the
+-- tooltip frame was first built and cached the + 100 against
+-- it; live, the client raises the panel inside its strata
+-- through ordinary clicking and dragging, so the panel climbed
+-- past the frozen offset and the tooltip went behind the panel
+-- again (Thaxtin's live catch on 1.0.14: "tooltips still
+-- behind pane"). The values BuildNodeTip sets are only the
+-- initial ones; the mechanism is the re-assert in the hover
+-- handler below, which reads the panel's strata and level as
+-- they stand at that moment, every time, before the show. The
+-- CONTENT is what
 -- TileTooltip has always composed — name, rank, the node's own
 -- summary lines, the click hints — same words, same order, same
 -- colours; only the canvas changed.
@@ -467,6 +480,19 @@ local function TileTooltip(panel, node)
         else
             tip:SetPoint("TOPLEFT", self, "TOPLEFT", -(TIP_W + 6), 0)
         end
+        -- Re-assert the layering from the panel's CURRENT values
+        -- before every show (1.0.15): the client raises the
+        -- panel inside its strata as it is clicked and dragged,
+        -- so an offset measured once at build time goes stale
+        -- and the panel climbs past it. Reading the panel now,
+        -- on every hover without exception, is the mechanism;
+        -- BuildNodeTip's settings are only the initial values.
+        local base = UI.frame and UI.frame:GetFrameLevel() or 100
+        local strata = UI.frame and UI.frame:GetFrameStrata() or "TOOLTIP"
+        tip:SetFrameStrata(strata)
+        tip:SetFrameLevel(base + 100)
+        nodeTipUnderlay:SetFrameStrata(strata)
+        nodeTipUnderlay:SetFrameLevel(base + 99)
         nodeTipUnderlay:Show()
         tip:Show()
     end
