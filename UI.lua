@@ -570,6 +570,12 @@ function Panel:Refresh()
     if not self.build then
         self.titleLabel:SetText("")
         self.subLabel:SetText("")
+        -- The status line paints in the no-build state too
+        -- (1.0.11): that is precisely when the status matters —
+        -- a failed read's reason lives in self.status, and the
+        -- old early return above this line is why the
+        -- 2026-12-20 failure could never reach the screen.
+        self.statusLabel:SetText(self.status or "")
         return
     end
     local srcNames = {
@@ -606,8 +612,132 @@ function UI.FetchCatalog(kind)
     return ITCH.Adapter.FetchClassCatalog()
 end
 
-function UI.LoadLiveInto(panel)
-    local catalog, err = UI.FetchCatalog(panel.kind)
+-- ---------------------------------------------------------------------------
+-- Read triggering (1.0.11 — the read restart; the study's timing
+-- and failure behaviour). The 1.0.10 read happened at exactly two
+-- moments — window open and button click — so one bad moment was
+-- the whole failure, repeated identically by every click. Now:
+--   * PRE-READ at login / entering world, delayed so the trait
+--     system has settled (Lazy's login+3s, Talents Forever's
+--     entering-world+2s shape): the catalog is normally already
+--     in hand before the window is ever opened.
+--   * COMBAT: the class-talent read does not run in combat (FTM
+--     refuses, Lazy queues). A read asked for in combat defers
+--     to PLAYER_REGEN_ENABLED, and the panel says so.
+--   * FRESH AT USE: opening the window uses the pre-read only
+--     while it is current; the Live button always re-runs the
+--     full chain (it is a real retry, never the cached failure).
+--   * STAYING CURRENT: the peer-consensus trait event set
+--     invalidates the pre-read and refreshes shown panels,
+--     bursts coalesced through a zero-delay timer (Adventurer).
+-- ---------------------------------------------------------------------------
+UI.preRead = {}        -- kind -> { catalog=, err=, stamp= }
+UI.preReadStamp = 0    -- bumped by every trait event
+UI.combatDeferred = false
+
+local function InCombat()
+    return type(InCombatLockdown) == "function" and InCombatLockdown() == true
+end
+UI.InCombat = InCombat
+
+local function DoPreRead()
+    if InCombat() then
+        UI.combatDeferred = true
+        return
+    end
+    for _, kind in ipairs({ "talents", "legacy" }) do
+        local catalog, err = UI.FetchCatalog(kind)
+        UI.preRead[kind] = { catalog = catalog, err = err, stamp = UI.preReadStamp }
+    end
+end
+UI.DoPreRead = DoPreRead
+
+-- Reload the live panels of any loaded page (the event path; the
+-- pre-read invalidation above is what makes the reload honest).
+local function ReloadLivePanels()
+    if not UI.frame then return end
+    for _, kind in ipairs({ "talents", "legacy" }) do
+        local page = UI.pages[kind]
+        if page and page.loaded then
+            for _, p in ipairs({ page.left, page.right }) do
+                if p.build and p.build.source == "live" then
+                    UI.LoadLiveInto(p)
+                end
+            end
+            UI.RefreshAll(kind)
+        end
+    end
+end
+
+local refreshQueued = false
+local function QueueLiveRefresh()
+    if refreshQueued then return end
+    refreshQueued = true
+    local function run()
+        refreshQueued = false
+        ReloadLivePanels()
+    end
+    if C_Timer and type(C_Timer.After) == "function" then
+        C_Timer.After(0, run)
+    else
+        run()
+    end
+end
+UI.QueueLiveRefresh = QueueLiveRefresh
+
+local readEvents = CreateFrame("Frame")
+UI.readEvents = readEvents
+for _, ev in ipairs({
+    "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED",
+    "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED",
+    "TRAIT_TREE_CURRENCY_INFO_UPDATED", "CHARACTER_POINTS_CHANGED",
+    "PLAYER_TALENT_UPDATE", "PLAYER_LEVEL_UP",
+    "ACTIVE_COMBAT_CONFIG_CHANGED",
+}) do
+    -- Registered one by one under pcall (the peers' shape): an
+    -- event this client build doesn't carry must not stop the
+    -- rest from registering.
+    pcall(function() readEvents:RegisterEvent(ev) end)
+end
+readEvents:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
+        if C_Timer and type(C_Timer.After) == "function" then
+            C_Timer.After(2, DoPreRead)
+        else
+            DoPreRead()
+        end
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if UI.combatDeferred then
+            UI.combatDeferred = false
+            DoPreRead()
+            QueueLiveRefresh()
+        end
+    else
+        UI.preReadStamp = UI.preReadStamp + 1
+        QueueLiveRefresh()
+    end
+end)
+
+function UI.LoadLiveInto(panel, usePreRead)
+    -- Combat deferral (talents only — Legacy's read is untouched
+    -- by the restart and worked in combat states the talent read
+    -- didn't; the deferral the study proved is the talent one).
+    if panel.kind == "talents" and InCombat() then
+        UI.combatDeferred = true
+        Note("error", "talent read deferred: asked during combat")
+        panel.status = "In combat — your build will load when combat ends."
+        panel:Refresh()
+        return false
+    end
+    local catalog, err
+    local pre = usePreRead and UI.preRead[panel.kind]
+    if pre and pre.catalog and pre.stamp == UI.preReadStamp then
+        catalog = pre.catalog
+    else
+        catalog, err = UI.FetchCatalog(panel.kind)
+        UI.preRead[panel.kind] =
+            { catalog = catalog, err = err, stamp = UI.preReadStamp }
+    end
     if not catalog then
         panel.status = "Couldn't read your " ..
             (panel.kind == "legacy" and "Legacy trees" or "talents") .. ": " .. (err or "")
@@ -618,7 +748,20 @@ function UI.LoadLiveInto(panel)
     panel:SetBuild(Model.BuildFromCatalog(catalog,
         panel.kind == "legacy" and "Live Legacy" or "Live"))
     panel.isGuideTarget = false
-    panel.status = ""
+    -- A partial read — or a read taken while uncommitted changes
+    -- sit in the game's own window — says so on the panel. The
+    -- build itself is shown either way (1.0.11: partial renders).
+    local notes = {}
+    if catalog.partial then
+        notes[#notes + 1] = string.format(
+            "%d talents couldn't be read — the rest of your build is shown.",
+            #(catalog.skipped or {}))
+    end
+    if catalog.stagedChanges then
+        notes[#notes + 1] =
+            "You have unapplied changes in the game's talent window — showing your committed build."
+    end
+    panel.status = table.concat(notes, " ")
     panel:Refresh()
     return true
 end
@@ -862,8 +1005,12 @@ local function GetPopup()
     local f = CreateFrame("Frame", "ITCHPopup", UI.frame, "BackdropTemplate")
     f:SetSize(560, 300)
     f:SetPoint("TOPLEFT", UI.frame, "TOPLEFT", 340, -200)
-    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    -- The popup rides the main panel's strata (TOOLTIP, 1.0.11)
+    -- at a higher level, so it draws above the panel it belongs
+    -- to — FULLSCREEN_DIALOG would now sit UNDER the panel.
+    f:SetFrameStrata("TOOLTIP")
     f:SetToplevel(true)
+    f:SetFrameLevel(120)
     f:SetBackdrop({
         bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
@@ -1106,7 +1253,10 @@ local function FillAbout()
     -- section title and each family entry's NAME wear landmark
     -- gold inline; everything else is the scroll text's body
     -- cream. The family lines themselves are the master's
-    -- canonical lines, verbatim, published-only (IRS + IDLE).
+    -- canonical lines, verbatim, published-only — as of this
+    -- build (1.0.11) the published set is IRS, IDLE, IMOB,
+    -- IGOLD and IOPEN (the three 2026-12-20 publishes joined
+    -- IRS and IDLE); ITCH never lists itself.
     lines[#lines + 1] = "|cffffd200" .. ITCH.NAME .. " " .. ITCH.VERSION .. "|r"
     lines[#lines + 1] = "Author: Thaxtin"
     lines[#lines + 1] = ""
@@ -1118,6 +1268,9 @@ local function FillAbout()
     lines[#lines + 1] = "|cffffd200Other Ideal addons:|r"
     lines[#lines + 1] = "|cffffd200Ideal Reminder System (IRS)|r — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type."
     lines[#lines + 1] = "|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing at a glance: the level you can pick up ALL of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye)."
+    lines[#lines + 1] = "|cffffd200Ideal Monster Observation Bank (IMOB)|r — Quietly learns the truth about WoW Forever mobs — what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips."
+    lines[#lines + 1] = "|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Your gold, day by day: today's net, yesterday, this week and this month, every character's balance and the all-characters total."
+    lines[#lines + 1] = "|cffffd200Ideal One-Click Purveyor, Evaluator & Net (IOPEN)|r — Shows whether the profession items in your bags are worth more disenchanted or sold — labelled prices on every bag tooltip, and one click to process them."
     lines[#lines + 1] = ""
     lines[#lines + 1] = "Usage: /itch opens this window (/itch legacy opens the Legacy tab). Left-click a talent in a sandbox panel to add a point, right-click to remove one, Shift-click to switch a choice talent."
     lines[#lines + 1] = ""
@@ -1194,7 +1347,7 @@ end
 function UI.EnsurePageLoaded(kind)
     local page = UI.pages[kind]
     if not page or page.loaded then return end
-    if UI.LoadLiveInto(page.left) then
+    if UI.LoadLiveInto(page.left, true) then
         UI.ShareCatalog(page, page.left.catalog)
         local sandbox = Model.Clone(page.left.build)
         sandbox.source = "sandbox"
@@ -1213,8 +1366,17 @@ function UI.Build()
     local f = CreateFrame("Frame", "ITCHMainFrame", UIParent, "BackdropTemplate")
     f:SetSize(WIN_W, WIN_H)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    f:SetFrameStrata("DIALOG")
+    -- Frame layering (1.0.11): the twins' shipped construction,
+    -- copied from IRS (Options.lua, its Fault 3 fix, hardened over
+    -- two builds). DIALOG strata did NOT beat Forever's
+    -- nameplates — player and pet names drew across the panel
+    -- (Thaxtin's 2026-12-20 ITCH screenshots show the same fault).
+    -- TOOLTIP strata at frame level 100 sits above the nameplates;
+    -- GameTooltip (also TOOLTIP, shown later, on hover) still
+    -- renders above the panel in practice.
+    f:SetFrameStrata("TOOLTIP")
     f:SetToplevel(true)
+    f:SetFrameLevel(100)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -1338,33 +1500,13 @@ function UI.Build()
     footer:SetTextColor(0.62, 0.53, 0.36)
     UI.footerLabel = footer
 
-    -- Keep live panels honest when the client reports a config change.
-    if type(pcall) == "function" then
-        local refreshOK = pcall(function()
-            f:RegisterEvent("TRAIT_CONFIG_UPDATED")
-            f:SetScript("OnEvent", function()
-                if f:IsShown() then
-                    for _, kind in ipairs({ "talents", "legacy" }) do
-                        local page = UI.pages[kind]
-                        if page and page.loaded then
-                            for _, p in ipairs({ page.left, page.right }) do
-                                if p.build and p.build.source == "live" then
-                                    UI.LoadLiveInto(p)
-                                end
-                            end
-                            UI.RefreshAll(kind)
-                        end
-                    end
-                end
-            end)
-        end)
-        if not refreshOK then
-            -- The live-refresh hook never installed; panels would go
-            -- stale on a config change with no sign. Noted (test
-            -- builds) instead of failing silent.
-            Note("error", "the live-refresh event hook would not install — panels may go stale")
-        end
-    end
+    -- Live-panel freshness on trait changes lives with the read
+    -- triggers now (the readEvents frame in the Live loading
+    -- section, 1.0.11): the peer-consensus event set invalidates
+    -- the pre-read and reloads live panels — the single
+    -- TRAIT_CONFIG_UPDATED hook this build used to register here
+    -- could never rescue a failed first load, because the latch
+    -- it guarded was the thing that had failed.
     return f
 end
 

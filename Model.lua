@@ -122,9 +122,14 @@ end
 -- Validation. Returns true, or false + a plain-language reason.
 -- ---------------------------------------------------------------------------
 local function NodeName(catalog, nodeID)
+    -- A node ITCH cannot name is labelled honestly — "Unknown
+    -- talent" — never by its raw numeric ID (1.0.11: the old
+    -- "node " .. nodeID fallback is what printed "node 110301"
+    -- into the Legacy summary on 2026-12-20; a raw ID is never a
+    -- name, anywhere this function is used).
     local node = catalog.nodes[nodeID]
-    if node and node.entries[1] then return node.entries[1].name or ("node " .. nodeID) end
-    return "node " .. tostring(nodeID)
+    if node and node.entries[1] then return node.entries[1].name or "Unknown talent" end
+    return "Unknown talent"
 end
 Model.NodeName = NodeName
 

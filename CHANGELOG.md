@@ -1,5 +1,9 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.11
+
+The talent read is rebuilt from the ground up, on the same construction the working talent addons use: ITCH now takes your talent tree from your active build itself, so the two always match, reads your build at login instead of waiting for the window to open, and shows a partial read — marked as partial — instead of nothing. If a read ever fails, the panel now says why, in plain words, instead of sitting blank. Nameplates no longer draw across the window, and the Legacy summary names every perk — an uncatalogued perk shows its name, with only its effect marked not yet catalogued. The About page now lists all five published Ideal addons.
+
 ## 1.0.10
 
 The four tabs — Talents, Legacy, What's New and About — wear the family's house style now: deep red-brown buttons with a hairline gold edge, the same kit its sibling addons use. The tab you're on carries a gold underline and brighter letters, so you can always see where you are at a glance.
