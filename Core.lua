@@ -66,6 +66,16 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.23",
+        lines = {
+            "Each talent tree wears a nameplate now. The tree's name stands centred on a dark plate in a colour of its own, with the points you have in that tree beside it — and the count changes as you add and remove points, on both tabs.",
+            "The line at the top of each panel says what the build is, in full. It names the build's state or where it came from, the tree it leans on most, and how its points split across the trees — and it updates as you edit, on the left panel just as on the right. When two trees are tied, or the build is empty, no tree is named: the header never claims a lean the build doesn't have.",
+            "The state word wears a colour now, so a panel's change of state catches the eye: green for Live, blue for Sandbox, red for Imported, and the panel's own cream for Saved. The word leads both the panel's title and the line under it.",
+            "The Import and Export boxes explain themselves now. Each one says what it is for, what can go in it or come out of it, and what to do — in plain words, at the top of the box.",
+            "Following a build is called following now, everywhere — the old word is gone from ITCH's sentences, buttons and notes. Lock a build and ITCH points to the next talent that build takes as you level.",
+        },
+    },
+    {
         version = "1.0.22",
         lines = {
             "The direction arrows are plain > and < again. The middle strip's column headings and Copy buttons used triangle characters the game's font cannot draw, so they showed as hollow boxes; they now use the plain arrow characters, which render everywhere.",
@@ -216,7 +226,7 @@ ITCH.WHATS_NEW = {
         version = "1.0.0",
         lines = {
             "Complete rewrite. The Talents tab now shows your real tree in two panels: your live build beside a free-planning sandbox (no point limit — plan any build, the tree's own rules still apply), with a plain-English summary under each panel and a gain / loss / changed comparison between them.",
-            "Lock a build as a guide and ITCH shows your progress toward it and names the next point; a level slider shows which guide talents a character of a given level would have reached.",
+            "Lock a build to follow and ITCH shows your progress toward it and points to the next talent; a level slider shows which of its talents a character of a given level would have reached.",
             "Import and export on both tabs: Wowhead Forever, Icy Veins and Mobalytics links, the game's own build string, and ITCH's own string. Builds can be saved per class.",
             "New Legacy tab: your three Legacy trees in the same two-panel shape, with a free-planning sandbox, summaries, and comparison. Effect lines for Legacy perks are being catalogued — anything not yet verified says so instead of guessing.",
             "Minimap button (the game's talents icon) opens the window; it can be hidden from the tick box at the bottom of the window, and /itch always brings the window back.",

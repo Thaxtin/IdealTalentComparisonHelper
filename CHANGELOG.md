@@ -1,5 +1,17 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.23
+
+Each talent tree wears a nameplate now. The tree's name stands centred on a dark plate in a colour of its own, with the points you have in that tree beside it — and the count changes as you add and remove points, on both tabs.
+
+The line at the top of each panel says what the build is, in full. It names the build's state or where it came from, the tree it leans on most, and how its points split across the trees — and it updates as you edit, on the left panel just as on the right. When two trees are tied, or the build is empty, no tree is named: the header never claims a lean the build doesn't have.
+
+The state word wears a colour now, so a panel's change of state catches the eye: green for Live, blue for Sandbox, red for Imported, and the panel's own cream for Saved. The word leads both the panel's title and the line under it.
+
+The Import and Export boxes explain themselves now. Each one says what it is for, what can go in it or come out of it, and what to do — in plain words, at the top of the box.
+
+Following a build is called following now, everywhere — the old word is gone from ITCH's sentences, buttons and notes. Lock a build and ITCH points to the next talent that build takes as you level.
+
 ## 1.0.22
 
 The direction arrows are plain > and < again. The middle strip's column headings and Copy buttons used triangle characters the game's font cannot draw, so they showed as hollow boxes; they now use the plain arrow characters, which render everywhere.

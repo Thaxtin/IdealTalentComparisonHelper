@@ -105,17 +105,31 @@ end
 
 -- Auto-name: source + the tree with the most points + per-tree split,
 -- e.g. "Imported — Demonology — 10/15/0". Editable by the user on save.
+-- The tree is named only when one STRICTLY leads (1.0.23, FIX-1023
+-- §1b): a tied build and an empty build name no tree — "Imported —
+-- 10/10/0" — because naming one of two equal trees, or a tree the
+-- build has no points in, states something the build doesn't. This
+-- is the one composition: panel headers, save-name suggestions and
+-- import/export names all follow it. Names already stored are data
+-- and never rewrite.
 function Model.AutoName(build, catalog, sourceLabel)
     local split, names = Model.Split(build, catalog)
-    local bestGi, best = 1, -1
+    local bestGi, best, tied = nil, 0, false
     local digits = {}
     for gi in ipairs(catalog.groups) do
         digits[#digits + 1] = tostring(split[gi])
-        if split[gi] > best then best, bestGi = split[gi], gi end
+        if split[gi] > best then
+            best, bestGi, tied = split[gi], gi, false
+        elseif split[gi] == best and best > 0 then
+            tied = true
+        end
     end
-    local spec = names[bestGi] or ""
-    return string.format("%s — %s — %s",
-        sourceLabel or "Build", spec, table.concat(digits, "/"))
+    local tail = table.concat(digits, "/")
+    if bestGi and not tied then
+        return string.format("%s — %s — %s",
+            sourceLabel or "Build", names[bestGi] or "", tail)
+    end
+    return string.format("%s — %s", sourceLabel or "Build", tail)
 end
 
 -- ---------------------------------------------------------------------------
@@ -314,17 +328,17 @@ function Model.CheckSubset(catalog, live, guide)
             local g = guide.nodes[nodeID]
             if not g then
                 return false, nodeID, string.format(
-                    "your live build has %s, which the guide doesn't take at all",
+                    "your live build has %s, which the build you're following doesn't take at all",
                     NodeName(catalog, nodeID))
             end
             if g.entry ~= pick.entry then
                 return false, nodeID, string.format(
-                    "your live build picked a different choice of %s than the guide",
+                    "your live build picked a different choice of %s than the build you're following",
                     NodeName(catalog, nodeID))
             end
             if (g.rank or 0) < pick.rank then
                 return false, nodeID, string.format(
-                    "your live build has more points in %s than the guide",
+                    "your live build has more points in %s than the build you're following",
                     NodeName(catalog, nodeID))
             end
         end

@@ -135,6 +135,60 @@ local DELTA_LOSS = { 0.88, 0.42, 0.33 }
 local DELTA_CHANGE = { 1, 0.82, 0 }
 local DELTA_SAME = { 0.45, 0.42, 0.35 }  -- the faint dash on an unchanged row
 
+-- The tree nameplates' accents (1.0.23, FIX-1023 §1a — Treatment
+-- A, Thaxtin's pick on the mock, 2026-12-20). The game gives
+-- classic trees no colours of their own, so the mock assigned
+-- them BY POSITION — catalogue group order, the same seats on
+-- both tabs — and he judged them in these seats on Warlock.
+-- Like the middle column's figures, these are a directed,
+-- confined functional marking (HQ's note at the 1.0.23 gate):
+-- the accent appears on the plate's name and its underline, and
+-- nowhere else. The plate's ground is the mock's #17171d
+-- against the panel's (0.04, 0.04, 0.05); the tally after the
+-- name wears the mock's cream, #e8ddc0.
+local PLATE_GROUND = { 23 / 255, 23 / 255, 29 / 255 }        -- #17171d
+local TREE_ACCENTS = {
+    { text = { 184 / 255, 148 / 255, 242 / 255 },            -- 1 violet  #b894f2
+      line = { 154 / 255, 118 / 255, 214 / 255 } },          --           #9a76d6
+    { text = { 229 / 255, 138 / 255, 194 / 255 },            -- 2 magenta #e58ac2
+      line = { 192 / 255, 90 / 255, 150 / 255 } },           --           #c05a96
+    { text = { 240 / 255, 154 / 255, 88 / 255 },             -- 3 ember   #f09a58
+      line = { 217 / 255, 124 / 255, 54 / 255 } },           --           #d97c36
+}
+local TALLY_HEX = "e8ddc0"
+
+-- The state word's colours (1.0.23, FIX-1023 §1c — the desk's
+-- mapping, argued in the brief against the gold furniture and
+-- the tree accents, for Thaxtin's live judgement). One mapping
+-- keys on the build's source and colours both seats the state
+-- word leads: the panel title's first segment and the
+-- sub-label's leading word. Live's green is the game's own
+-- convention for the real, active thing, and nothing else on
+-- the panel wears it; the band's gain figures are the only
+-- other green in the window, doing a different job in a
+-- different zone.
+local STATE_HEX = {
+    live = "7dd87d", sandbox = "8fd0ff",
+    imported = "e86a7d", saved = "e8ddc0",
+}
+
+-- The transfer boxes' explanations (1.0.23, FIX-1023 §1d — the
+-- brief's exact text, HQ-gated). Each block stands in both
+-- popups' shared seat under the title; the note under the box
+-- keeps its reporting jobs. The block explains; the note
+-- reports.
+local EXPORT_BLOCK = "This is this panel's build, written out so you can share it or keep it.\n\n"
+    .. "Wowhead, Icy Veins and Mobalytics each make a link that opens this build on that site. "
+    .. "Game string is the game's own format — the one the game's screens use. "
+    .. "ITCH string is ITCH's own, and it carries the build's name with it.\n\n"
+    .. "Pick a format, copy the whole text, and paste it where you want it: into a browser to see the build, "
+    .. "into a note to keep it, or into ITCH's Import box — on any character — to bring the build back in."
+local IMPORT_BLOCK = "Paste a build here and it lands in this panel.\n\n"
+    .. "It can be a link from the Wowhead Forever, Icy Veins or Mobalytics talent calculators, "
+    .. "the game's own build string from the game's talent screens, or an ITCH string from ITCH's Export box.\n\n"
+    .. "Paste the whole thing, then press Import. A build that breaks the tree's rules is refused, "
+    .. "and the reason is shown here."
+
 UI.WIN_W, UI.WIN_H = WIN_W, WIN_H
 UI.PANEL_W, UI.PANEL_H = PANEL_W, PANEL_H
 UI.TREE_Y, UI.TREE_H = TREE_Y, TREE_H
@@ -745,9 +799,13 @@ function Panel:RenderTree()
 
     -- The placement itself: a node's centre in region
     -- coordinates (y down from the region's top). The vertical
-    -- zone starts below the group labels (16) and runs to the
-    -- region's bottom edge.
-    local zoneTop, zoneH = 16, TREE_H - 16
+    -- zone starts below the group nameplates (20 — the band
+    -- grew from 16 in 1.0.23: a plate carrying a full-size
+    -- name over its 2px underline needs the room, FIX-1023
+    -- §1a) and runs to the region's bottom edge. Placement
+    -- derives from these two numbers, so tiles and connectors
+    -- follow the taller band by construction.
+    local zoneTop, zoneH = 20, TREE_H - 20
     local rangeY = catMaxY - catMinY
     local function NodeCentre(node)
         local gi = node.groupIndex
@@ -771,16 +829,58 @@ function Panel:RenderTree()
         return cx, cy
     end
 
+    -- The nameplates (1.0.23, FIX-1023 §1a — Treatment A,
+    -- Thaxtin's pick: "then A it is"). Each tree's name rides a
+    -- plate spanning its slot: the mock's dark ground, the name
+    -- CENTRED on the plate at the panel's full label size in
+    -- the tree's accent, a 2px accent underline along the
+    -- plate's bottom edge, and the tree's points tally after
+    -- the name in cream — the same Model.Split numbers the
+    -- sub-label prints, so the tally moves in realtime because
+    -- RenderTree recomposes the labels on every Refresh. The
+    -- accents go by catalogue position (TREE_ACCENTS), the
+    -- seats he judged on Warlock, on both tabs.
     self.groupLabels = self.groupLabels or {}
+    self.groupPlates = self.groupPlates or {}
+    self.groupUnderlines = self.groupUnderlines or {}
     for _, l in ipairs(self.groupLabels) do l:Hide() end
+    for _, t in ipairs(self.groupPlates) do t:Hide() end
+    for _, t in ipairs(self.groupUnderlines) do t:Hide() end
+    local splitNow = Model.Split(build, catalog)
     for gi, group in ipairs(catalog.groups) do
+        local slotW = (groupCols[gi] or 0) * cellW
+        local accent = TREE_ACCENTS[gi] or TREE_ACCENTS[1]
+        local plate = self.groupPlates[gi]
+        if not plate then
+            plate = region:CreateTexture(nil, "BACKGROUND")
+            plate:SetColorTexture(PLATE_GROUND[1], PLATE_GROUND[2],
+                PLATE_GROUND[3], 1)
+            self.groupPlates[gi] = plate
+        end
+        plate:SetPoint("TOPLEFT", region, "TOPLEFT", groupX[gi], 0)
+        plate:SetSize(slotW, 20)
+        plate:Show()
+        local underline = self.groupUnderlines[gi]
+        if not underline then
+            underline = region:CreateTexture(nil, "ARTWORK")
+            self.groupUnderlines[gi] = underline
+        end
+        underline:SetColorTexture(accent.line[1], accent.line[2],
+            accent.line[3], 1)
+        underline:SetPoint("TOPLEFT", region, "TOPLEFT", groupX[gi], -18)
+        underline:SetSize(slotW, 2)
+        underline:Show()
         local label = self.groupLabels[gi]
         if not label then
-            label = region:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            label = region:CreateFontString(nil, "OVERLAY", "GameFontNormal")
             self.groupLabels[gi] = label
         end
-        label:SetPoint("TOPLEFT", region, "TOPLEFT", groupX[gi] + 2, 0)
-        label:SetText(group.name)
+        label:SetPoint("TOPLEFT", region, "TOPLEFT", groupX[gi], -3)
+        label:SetWidth(slotW)
+        label:SetJustifyH("CENTER")
+        label:SetTextColor(accent.text[1], accent.text[2], accent.text[3])
+        label:SetText(group.name .. "|cff" .. TALLY_HEX .. " · "
+            .. tostring(splitNow[gi] or 0) .. "|r")
         label:Show()
     end
 
@@ -1037,6 +1137,21 @@ function Panel:OnTileClick(node, button)
     self:Refresh()
 end
 
+-- The first segment of an imported build's header (1.0.23,
+-- FIX-1023 §1b): the source the build arrived with. An imported
+-- build's stored label is either AutoName's product — "<source>
+-- — <tree> — a/b/c", or "<source> — a/b/c" since the tie rule —
+-- or an ITCH string's carried name standing alone. The header
+-- recomposes the tail from the build's current points, so the
+-- stored label is read for its first segment only; a carried
+-- name is the whole label.
+local function ImportFirstSegment(label)
+    if type(label) ~= "string" or label == "" then return nil end
+    local first = label:match("^(.-) — .- — %d+/%d+/%d+$")
+        or label:match("^(.-) — %d+/%d+/%d+$")
+    return first or label
+end
+
 -- ---------------------------------------------------------------------------
 -- Panel refresh
 -- ---------------------------------------------------------------------------
@@ -1056,7 +1171,51 @@ function Panel:Refresh()
     local srcNames = {
         live = "Live", sandbox = "Sandbox", imported = "Imported", saved = "Saved",
     }
-    self.titleLabel:SetText(self.build.label or "")
+    -- The header is COMPOSED here, at every Refresh (1.0.23,
+    -- FIX-1023 §1b — Thaxtin: the left pane should state what
+    -- the spec is "just like the right pane with wowhead, icy
+    -- veins etc", and the sandbox should get "the same
+    -- treatment changing in realtime"). One shape for every
+    -- panel — <first segment> — <top tree> — <a / b / c> — the
+    -- tail recomputed from the build's points by the one
+    -- composition (Model.AutoName, tie rule included), so the
+    -- header moves with every edit because Refresh does. The
+    -- first segment: the state word for Live and Sandbox; for
+    -- an import, the source it arrived with (or the name an
+    -- ITCH string carried, which stands in the source's seat);
+    -- for a save, its save name — a name the player chose is
+    -- the build's identity. The stored build.label is NOT
+    -- rewritten: it still seeds the Save dialog's suggestion
+    -- and the ITCH string's carried name, and stored names
+    -- never rewrite.
+    -- The state word wears its colour in both seats it leads
+    -- (§1c): this title's first segment and the sub-label's
+    -- leading word, one mapping keyed on the build's source.
+    local srcWord = srcNames[self.build.source] or self.build.source or ""
+    local stateHex = STATE_HEX[self.build.source]
+    local function coloured(word)
+        if stateHex and word ~= "" then
+            return "|cff" .. stateHex .. word .. "|r"
+        end
+        return word
+    end
+    local firstSeg
+    if self.build.source == "live" or self.build.source == "sandbox" then
+        firstSeg = srcWord
+    elseif self.build.source == "imported" then
+        firstSeg = ImportFirstSegment(self.build.label) or srcWord
+    else
+        firstSeg = self.build.label or srcWord
+    end
+    if self.catalog then
+        local composed = Model.AutoName(self.build, self.catalog, firstSeg)
+        self.titleLabel:SetText(coloured(firstSeg)
+            .. composed:sub(#firstSeg + 1))
+    else
+        -- No catalogue (the aborted-load state): no tail can
+        -- be composed; the stored label stands as it did.
+        self.titleLabel:SetText(self.build.label or "")
+    end
     local placed = Model.PointsPlaced(self.build)
     -- A panel can hold a build with no catalogue when a load
     -- aborted mid-sequence (1.0.19: the state the connector
@@ -1071,7 +1230,7 @@ function Panel:Refresh()
     end
     local orderNote = self.build.orderDerived and " · point order derived" or ""
     self.subLabel:SetText(string.format("%s · %d points placed · %s%s",
-        srcNames[self.build.source] or self.build.source or "",
+        coloured(srcWord),
         placed, split, orderNote))
     self.statusLabel:SetText(self.status or "")
     self:RenderTree()
@@ -1334,7 +1493,7 @@ function UI.LoadSaveInto(panel, name, asGuide)
     end
     if asGuide then
         Guide.Lock(panel.kind, build, "save \"" .. name .. "\"")
-        panel.status = "Save \"" .. name .. "\" locked as the guide."
+        panel.status = "Save \"" .. name .. "\" locked as the build to follow."
     else
         panel:PushUndo()
         panel:SetBuild(build)
@@ -1492,28 +1651,32 @@ function UI.RefreshGuideBar(kind)
         page.levelValue:SetText(tostring(lvl))
         page.levelSlider:SetValue(lvl)
     end
-    -- The guide row is ONE plain sentence a stranger can read
+    -- The follow row is ONE plain sentence a stranger can read
     -- (1.0.17): what is being followed, and the next point.
+    -- The wording is follow throughout (1.0.23, FIX-1023 §1e —
+    -- Thaxtin, three times over: "still dont understand the
+    -- guide terminology"; the no-lock sentence is his, picked
+    -- word for word).
     if not locked then
         page.guideText:SetText(kind == "legacy"
             and UI.LegacyPointsLine(page)
-            or "No guide locked. Press Lock to follow a build — ITCH names the next point as you level.")
+            or "No build picked to follow yet. Press Lock on any build, and ITCH will point to the next talent that build takes as you level.")
         return
     end
     local desc = (Store.GetGuide(kind) or {}).sourceDesc or "a build"
     if not st then
         page.guideText:SetText("Following: " .. desc ..
-            ", locked as the guide — press Live on a panel to see your progress toward it.")
+            " — press Live on a panel to see your progress toward it.")
         return
     end
     if st.divergence then
-        page.guideText:SetText("Guide problem — " .. st.divergence ..
-            ". The guide can't be followed until your live build is inside it again.")
+        page.guideText:SetText("Following problem — " .. st.divergence ..
+            ". ITCH can't follow it until your live build is inside it again.")
         return
     end
-    local text = "Following: " .. desc .. ", locked as the guide"
+    local text = "Following: " .. desc
     if st.complete then
-        text = text .. " · Guide complete — every guide point is in your live build."
+        text = text .. " · Follow complete — every point in it is in your live build."
     elseif st.nextNode then
         local catalog = (page.left.catalog or page.right.catalog)
         local name = catalog and Model.NodeName(catalog, st.nextNode) or "?"
@@ -1830,10 +1993,42 @@ local function GetPopup()
     -- Popup titles are landmarks: gold (SOP §10).
     popup.title = MakeLabel(f, "", 14, -10, "GameFontNormalLarge", true)
     UI.popupTitle = popup.title
-    popup.note = MakeLabel(f, "", 14, -248, "GameFontNormalSmall")
+    -- The instruction block's seat (1.0.23, FIX-1023 §1d): both
+    -- transfer popups carry a real explanation directly under
+    -- the title — Thaxtin: "that needs an explanation in that
+    -- window for the johns in the world", for the import box
+    -- too. The seat is measured ONCE, here where the frame is
+    -- built (it is built once), as the taller of the two
+    -- blocks at the block's own width and font, and the frame
+    -- grows by exactly that much: the note and Close are
+    -- seated by their distance from the frame's BOTTOM edge,
+    -- so they ride down by the seat's height and their
+    -- relation to the bottom never moves. Save and Load use
+    -- no block and simply inherit the taller frame with their
+    -- controls unmoved. The block explains; the note under
+    -- the box keeps its reporting jobs.
+    popup.block = MakeLabel(f, "", 14, -38, "GameFontNormalSmall")
+    popup.block:SetWidth(532)
+    popup.block:SetWordWrap(true)
+    local scratch = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    scratch:SetWidth(532)
+    scratch:SetWordWrap(true)
+    local seatH = 0
+    for _, text in ipairs({ EXPORT_BLOCK, IMPORT_BLOCK }) do
+        scratch:SetText(text)
+        local h = scratch:GetStringHeight()
+        if h > seatH then seatH = h end
+    end
+    scratch:Hide()
+    UI.popupBlock = popup.block
+    UI.popupSeatH = seatH
+    f:SetSize(560, 300 + seatH)
+    popup.note = MakeLabel(f, "", 14, -(248 + seatH), "GameFontNormalSmall")
     popup.note:SetWidth(532)
     popup.note:SetWordWrap(true)
-    popup.closeBtn = MakeButton(f, "Close", 70, 476, -268, function() f:Hide() end)
+    UI.popupNote = popup.note
+    popup.closeBtn = MakeButton(f, "Close", 70, 476, -(268 + seatH),
+        function() f:Hide() end)
     return popup
 end
 
@@ -1842,6 +2037,7 @@ local function PopupReset(title)
     for _, c in ipairs(p.children) do c:Hide() end
     p.children = {}
     p.title:SetText(title)
+    p.block:SetText("")
     p.note:SetText("")
     p.frame:Show()
     return p
@@ -1864,9 +2060,14 @@ end
 
 function UI.OpenImport(panel)
     local p = PopupReset("Import a build into the " .. panel.side .. " panel")
-    local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -44, true))
+    -- The explanation stands in the block (§1d); the note
+    -- starts blank and carries only a refusal's reason. The
+    -- controls below the block shift down by its seat.
+    p.block:SetText(IMPORT_BLOCK)
+    local seatH = UI.popupSeatH or 0
+    local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -44 - seatH, true))
     eb:SetText("")
-    PopupTrack(p, MakeButton(p.frame, "Import", 90, 14, -150, function()
+    PopupTrack(p, MakeButton(p.frame, "Import", 90, 14, -150 - seatH, function()
         local ok, err = UI.ImportInto(panel, eb:GetText())
         if ok then
             p.frame:Hide()
@@ -1874,12 +2075,16 @@ function UI.OpenImport(panel)
             p.note:SetText(err or "Import refused.")
         end
     end))
-    p.note:SetText("Paste a Wowhead Forever, Icy Veins or Mobalytics link, the game's own build string, or an ITCH string. Builds that break the tree's rules are refused, with the reason.")
 end
 
 function UI.OpenExport(panel)
     local p = PopupReset("Export the " .. panel.side .. " panel's build")
-    local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -120, true))
+    -- The explanation stands in the block (§1d); the controls
+    -- below it shift down by its seat, the note keeps its
+    -- ready-to-copy report.
+    p.block:SetText(EXPORT_BLOCK)
+    local seatH = UI.popupSeatH or 0
+    local eb = PopupTrack(p, MakeEditBox(p.frame, 532, 14, -120 - seatH, true))
     local formats = panel.kind == "legacy"
         and { { "itch", "ITCH string" } }
         or { { "wowhead", "Wowhead" }, { "icyveins", "Icy Veins" },
@@ -1888,7 +2093,7 @@ function UI.OpenExport(panel)
     local x = 14
     for _, fdef in ipairs(formats) do
         local fmt = fdef[1]
-        PopupTrack(p, MakeButton(p.frame, fdef[2], 96, x, -44, function()
+        PopupTrack(p, MakeButton(p.frame, fdef[2], 96, x, -44 - seatH, function()
             local s, nameOrErr = UI.ExportFrom(panel, fmt)
             if s then
                 eb:SetText(s)
@@ -1938,7 +2143,7 @@ function UI.OpenLoad(panel)
         PopupTrack(p, MakeButton(p.frame, "Load", 60, 280, y, function()
             if UI.LoadSaveInto(panel, name, false) then p.frame:Hide() end
         end))
-        PopupTrack(p, MakeButton(p.frame, "Guide", 60, 344, y, function()
+        PopupTrack(p, MakeButton(p.frame, "Follow", 60, 344, y, function()
             if UI.LoadSaveInto(panel, name, true) then p.frame:Hide() end
         end))
         PopupTrack(p, MakeButton(p.frame, "Delete", 60, 408, y, function()
@@ -1948,7 +2153,7 @@ function UI.OpenLoad(panel)
         y = y - 26
         if y < -230 then break end
     end
-    p.note:SetText("Load puts the build in this panel. Guide locks it as the guide target instead.")
+    p.note:SetText("Load puts the build in this panel. Follow locks it as the build to follow instead.")
 end
 
 -- ---------------------------------------------------------------------------
@@ -1997,7 +2202,7 @@ local function BuildGuideBar(page, kind, withLevel)
         sentenceW = sbX - 8 - 10
     else
         Note("guide-sentence",
-            "search box anchor unreadable; guide sentence kept full width")
+            "search box anchor unreadable; follow sentence kept full width")
     end
     page.guideText:SetWidth(sentenceW)
     page.guideText:SetWordWrap(true)
@@ -2007,7 +2212,7 @@ local function BuildGuideBar(page, kind, withLevel)
     -- sentence RefreshGuideBar composes.
     page.lockBtn = MakeButton(bar, "Lock", 76, 0, -38, function()
         UI.ToggleGuideFromBar(page)
-    end, "Lock a build as the guide, or unlock the guide.")
+    end, "Lock a build to follow it as you level, or unlock it.")
     page.autoBtn = MakeButton(bar, "Auto: Off", 84, 84, -38, function()
         local on = not Guide.IsAuto(kind)
         local lockBuild, lockDesc
@@ -2026,7 +2231,7 @@ local function BuildGuideBar(page, kind, withLevel)
             cand.isGuideTarget = true
         end
         UI.RefreshAll(kind)
-    end, "Auto On locks a guide by itself and keeps naming the next point. Auto Off never unlocks.")
+    end, "Auto On locks a build to follow by itself and keeps pointing to the next talent. Auto Off never unlocks.")
 
     if withLevel then
         -- The level slider group: built once, shown only while a
@@ -2188,7 +2393,7 @@ local function BuildTextPage(name)
 end
 
 local ABOUT_DESCRIPTION =
-    "Ideal Talent Comparison Helper shows you, in plain English, exactly what a talent or Legacy build does — every effect, with real numbers — and compares two builds side by side so you can see what you would gain and what you would lose. Plan freely in the sandbox, lock a build as a guide to follow as you level, and swap builds with the Forever calculators by link or string."
+    "Ideal Talent Comparison Helper shows you, in plain English, exactly what a talent or Legacy build does — every effect, with real numbers — and compares two builds side by side so you can see what you would gain and what you would lose. Plan freely in the sandbox, lock a build to follow as you level, and swap builds with the Forever calculators by link or string."
 
 local function FillAbout()
     local page = UI.aboutPage
