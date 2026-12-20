@@ -28,16 +28,23 @@ local function Note(kind, detail)
 end
 
 local WIN_W, WIN_H = 1240, 790
-local PANEL_W, PANEL_H = 598, 448
+local PANEL_W, PANEL_H = 598, 500
 -- Page frames anchor at the SOP content anchor TOPLEFT (8, -100)
--- under the banner plate (1.0.9); the 44px the header grew by is
--- absorbed by the panel summary (SUM_H 104 -> 84) and the compare
--- region, so every page's content still ends clear of the footer.
+-- under the banner plate (1.0.9). Layout rebalance (1.0.12, from
+-- Thaxtin's live pass on 1.0.11 — "panel panes need pushed up,
+-- you got lotsa room"): the pages carried 58px of dead headroom
+-- above the guide bar while the panels starved below it. The
+-- guide bar now sits at the page top and the panels start right
+-- under it, ending at the same bottom edge as before — the freed
+-- room went into the panels (PANEL_H 448 -> 500), and inside the
+-- panel into the tree region (TREE_H 246 -> 304); the summary
+-- keeps a readable 72 and everything still ends clear of the
+-- footer.
 local PAGE_W, PAGE_H = WIN_W - 16, WIN_H - 100
-local TREE_Y, TREE_H = 64, 246        -- panel-relative
-local STATUS_Y = 314
-local SUMHEAD_Y = 336
-local SUM_Y, SUM_H = 358, 84
+local TREE_Y, TREE_H = 64, 304        -- panel-relative
+local STATUS_Y = 374
+local SUMHEAD_Y = 396
+local SUM_Y, SUM_H = 418, 72
 
 -- Text tiers (family SOP §10, 1.0.9): landmark gold for headings
 -- and names, body cream for everything a player reads. A label
@@ -234,7 +241,15 @@ function Panel.new(parent, kind, side, x, y)
     p.loadBtn = PB("Load", 46, function(self) UI.OpenLoad(self) end)
     p.guideBtn = PB("Guide", 52, function(self) UI.ToggleGuideFromPanel(self) end)
     p.clearBtn = PB("Clear", 48, function(self)
-        if self:IsEditable() then
+        -- Clear empties the PANEL — it never touched the game's
+        -- build, only what this pane displays. The old handler
+        -- gated on IsEditable, which the live panel never is, so
+        -- the left panel's Clear was dead on both tabs (Thaxtin's
+        -- live catch, 2026-12-20) while the right panel's worked.
+        -- Editing the live build in place stays refused where it
+        -- belongs (OnTileClick); clearing the pane is not editing.
+        -- Undo restores whatever was cleared, live build included.
+        if self.build then
             self:PushUndo()
             self.build = Model.NewBuild("Sandbox", "sandbox")
             self.status = "Cleared."
@@ -313,7 +328,46 @@ end
 -- ---------------------------------------------------------------------------
 -- Tree rendering
 -- ---------------------------------------------------------------------------
-local CELL_W, CELL_H = 52, 58
+-- Base cell size; RenderTree scales cells DOWN from here to fit
+-- the tree region (1.0.12). A row is the tile plus a gap now —
+-- the rank text rides the tile's foot, the game's own talent-
+-- frame shape — not the tile plus a label line under it.
+local CELL_W, CELL_H = 52, 48
+
+-- Tooltip layering (1.0.12 — Thaxtin's live catch on 1.0.11:
+-- "tooltips behind the panel", both trees). The twins' panels
+-- wear TOOLTIP strata / level 100 against Forever's nameplates,
+-- but neither twin ever shows GameTooltip over its panel: IRS
+-- puts its own frames at panel level +100/+110 for anything that
+-- must draw over the panel (Options.lua menus at 200/210), and
+-- IDLE's rows use its own hover frame. ITCH's node tooltips ARE
+-- GameTooltip, and at its resting level it renders UNDER a
+-- level-100 TOOLTIP panel — the 1.0.11 comment claiming it
+-- "renders above the panel in practice" was wrong, live-proven.
+-- So ITCH borrows the twins' offset: while one of its node
+-- tooltips is up, GameTooltip sits at panel level + 100 (IRS's
+-- menu level); on hide, whatever level/strata it had is
+-- restored, so the rest of the game's tooltips are untouched.
+function UI.RaiseGameTooltip()
+    if UI._tipSaved or not GameTooltip then return end
+    UI._tipSaved = {
+        level = GameTooltip:GetFrameLevel(),
+        strata = GameTooltip:GetFrameStrata(),
+    }
+    GameTooltip:SetFrameStrata("TOOLTIP")
+    local base = UI.frame and UI.frame:GetFrameLevel() or 100
+    GameTooltip:SetFrameLevel(base + 100)
+end
+
+function UI.HideGameTooltip()
+    if GameTooltip then GameTooltip:Hide() end
+    local saved = UI._tipSaved
+    if saved and GameTooltip then
+        GameTooltip:SetFrameStrata(saved.strata)
+        GameTooltip:SetFrameLevel(saved.level)
+    end
+    UI._tipSaved = nil
+end
 
 local function TileTooltip(panel, node)
     return function(self)
@@ -322,6 +376,7 @@ local function TileTooltip(panel, node)
         local rank = pick and pick.rank or 0
         local entry = pick and node.entryByID[pick.entry] or node.entries[1]
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        UI.RaiseGameTooltip()
         GameTooltip:AddLine((entry and entry.name) or "Talent")
         GameTooltip:AddLine(string.format("Rank %d/%d", rank,
             (entry and entry.maxRanks) or node.maxRanks or 0), 1, 1, 1)
@@ -367,12 +422,9 @@ function Panel:RenderTree()
     end
 
     -- Lay out groups side by side; rows/cols from unique posY/posX.
-    local groupX = {}
-    local x = 0
-    local totalCols = 0
     local colIndex, rowIndex = {}, {}
+    local groupCols, maxRows, totalCols = {}, 0, 0
     for gi, group in ipairs(catalog.groups) do
-        groupX[gi] = x
         local xs, ys = {}, {}
         local seenX, seenY = {}, {}
         for _, nodeID in ipairs(catalog.nodeOrder) do
@@ -386,8 +438,43 @@ function Panel:RenderTree()
         colIndex[gi], rowIndex[gi] = {}, {}
         for i, v in ipairs(xs) do colIndex[gi][v] = i - 1 end
         for i, v in ipairs(ys) do rowIndex[gi][v] = i - 1 end
-        x = x + #xs * CELL_W + 10
+        groupCols[gi] = #xs
         totalCols = totalCols + #xs
+        if #ys > maxRows then maxRows = #ys end
+    end
+
+    -- Fit (1.0.12 — Thaxtin's live pass on 1.0.11): the cells
+    -- scale DOWN to the tree region, never past it. The old fixed
+    -- 52x58 cells assumed a tree that fit; the real ones don't.
+    -- The Warlock tree needs 11 columns and 7 rows (2026-12-12
+    -- capture): at fixed cells the tiles ran 20px past the
+    -- region's right edge, painted across the summary, and spilled
+    -- below the panel's bottom border. The Legacy set needs 12
+    -- columns (three sparse 4x4 trees): its third tree ran 72px
+    -- past the region and drew its last column OVER the seam onto
+    -- the neighbouring panel's first column — the "overlapping
+    -- icons in the middle of the Legacy tree" he reported. Now
+    -- the widest/tallest axis sets the cell size, tiles centre in
+    -- their cells, and every tile lands inside the region by
+    -- construction; the suite asserts exactly that.
+    local availW, availH = PANEL_W - 16, TREE_H
+    local cellW, cellH = CELL_W, CELL_H
+    local gapsW = (#catalog.groups - 1) * 10
+    if totalCols > 0 and totalCols * cellW + gapsW > availW then
+        cellW = math.floor((availW - gapsW) / totalCols)
+    end
+    if maxRows > 0 and 16 + maxRows * cellH > availH then
+        cellH = math.floor((availH - 16) / maxRows)
+    end
+    local tileSize = math.min(40, cellW - 10, cellH - 8)
+    if tileSize < 8 then tileSize = 8 end
+    self.cellW, self.cellH, self.tileSize = cellW, cellH, tileSize
+
+    local groupX = {}
+    local x = 0
+    for gi in ipairs(catalog.groups) do
+        groupX[gi] = x
+        x = x + (groupCols[gi] or 0) * cellW + 10
     end
 
     self.groupLabels = self.groupLabels or {}
@@ -407,11 +494,12 @@ function Panel:RenderTree()
     for _, nodeID in ipairs(catalog.nodeOrder) do
         local node = catalog.nodes[nodeID]
         local gi = node.groupIndex
-        local tx = groupX[gi] + (colIndex[gi][node.posX] or 0) * CELL_W
-        local ty = -16 - (rowIndex[gi][node.posY] or 0) * CELL_H
+        local tx = groupX[gi] + (colIndex[gi][node.posX] or 0) * cellW
+            + math.floor((cellW - tileSize) / 2)
+        local ty = -16 - (rowIndex[gi][node.posY] or 0) * cellH - 2
         local tile = CreateFrame("Button", nil, region)
-        tile:SetSize(40, 40)
-        tile:SetPoint("TOPLEFT", region, "TOPLEFT", tx + 4, ty)
+        tile:SetSize(tileSize, tileSize)
+        tile:SetPoint("TOPLEFT", region, "TOPLEFT", tx, ty)
         tile:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         local icon = tile:CreateTexture(nil, "ARTWORK")
         icon:SetAllPoints(tile)
@@ -420,8 +508,12 @@ function Panel:RenderTree()
         if entry and entry.icon then icon:SetTexture(entry.icon) end
         tile.icon = icon
         local rankText = tile:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        rankText:SetPoint("TOPLEFT", tile, "TOPLEFT", 0, -42)
-        rankText:SetWidth(40)
+        -- The rank rides the tile's foot (1.0.12), the game's own
+        -- talent-frame shape — a row is the tile plus a gap now,
+        -- not the tile plus a label line under it, which is what
+        -- the fit math above is built on.
+        rankText:SetPoint("BOTTOM", tile, "BOTTOM", 0, 1)
+        rankText:SetWidth(tileSize)
         rankText:SetJustifyH("CENTER")
         tile.rankText = rankText
         local hl = tile:CreateTexture(nil, "OVERLAY")
@@ -430,13 +522,13 @@ function Panel:RenderTree()
         hl:Hide()
         tile.highlight = hl
         tile:SetScript("OnEnter", TileTooltip(self, node))
-        tile:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        tile:SetScript("OnLeave", function() UI.HideGameTooltip() end)
         local panel = self
         tile:SetScript("OnClick", function(_, button)
             panel:OnTileClick(node, button)
         end)
         self.tiles[nodeID] = tile
-        tileCenter[nodeID] = { x = tx + 24, y = -(ty) + 20 }
+        tileCenter[nodeID] = { x = tx + tileSize / 2, y = -ty + tileSize / 2 }
         self:UpdateTile(node)
         if greyed[nodeID] then
             icon:SetVertexColor(0.35, 0.35, 0.35)
@@ -1149,7 +1241,7 @@ end
 UI.pages = {}
 
 local function BuildGuideBar(page, kind, withLevel)
-    local bar = MakeFrame(page.frame, PAGE_W - 20, 66, 10, -58)
+    local bar = MakeFrame(page.frame, PAGE_W - 20, 66, 10, -4)
     page.guideBar = bar
     page.autoBtn = MakeButton(bar, "Auto: Off", 76, 0, -34, function()
         local on = not Guide.IsAuto(kind)
@@ -1224,8 +1316,8 @@ local function BuildPanelPage(kind, withLevel)
     local pageFrame = MakeFrame(UI.frame, PAGE_W, PAGE_H, 8, -100)
     local page = { kind = kind, frame = pageFrame }
     BuildGuideBar(page, kind, withLevel)
-    page.left = Panel.new(pageFrame, kind, "left", 10, -128)
-    page.right = Panel.new(pageFrame, kind, "right", PAGE_W - PANEL_W - 10, -128)
+    page.left = Panel.new(pageFrame, kind, "left", 10, -76)
+    page.right = Panel.new(pageFrame, kind, "right", PAGE_W - PANEL_W - 10, -76)
     -- The compare heading is a landmark: gold (SOP §10).
     local compLabel = MakeLabel(pageFrame,
         kind == "legacy" and "Compare — right panel against left panel"
@@ -1371,9 +1463,12 @@ function UI.Build()
     -- two builds). DIALOG strata did NOT beat Forever's
     -- nameplates — player and pet names drew across the panel
     -- (Thaxtin's 2026-12-20 ITCH screenshots show the same fault).
-    -- TOOLTIP strata at frame level 100 sits above the nameplates;
-    -- GameTooltip (also TOOLTIP, shown later, on hover) still
-    -- renders above the panel in practice.
+    -- TOOLTIP strata at frame level 100 sits above the nameplates.
+    -- (The 1.0.11 tail of this comment — GameTooltip "still renders
+    -- above the panel in practice" — was wrong, live-proven on
+    -- 1.0.11: node tooltips rendered UNDER the panel. 1.0.12
+    -- raises GameTooltip above the panel while ITCH shows it;
+    -- see UI.RaiseGameTooltip.)
     f:SetFrameStrata("TOOLTIP")
     f:SetToplevel(true)
     f:SetFrameLevel(100)
