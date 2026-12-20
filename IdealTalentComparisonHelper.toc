@@ -2,7 +2,7 @@
 ## Title: Ideal Talent Comparison Helper
 ## Notes: See what a talent or Legacy build actually does, in plain English — and compare two builds side by side, gain and loss, in WoW Forever.
 ## Author: Thaxtin
-## Version: 1.0.12
+## Version: 1.0.13
 ## IconTexture: Interface\AddOns\IdealTalentComparisonHelper\IdealSeal
 ## SavedVariables: IdealTalentComparisonHelperDB
 ## X-Curse-Project-ID:

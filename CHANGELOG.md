@@ -1,5 +1,11 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.13
+
+Each summary line now shows the talent's picture beside it — the same icon the tree shows — so you can match a line to its talent at a glance, on the Talents and Legacy tabs alike.
+
+The Compare heading now names the two builds by the panels they are actually in — if you swap which side holds your live build, the heading says so.
+
 ## 1.0.12
 
 The layout is cleaned up after a live pass: talent and Legacy tooltips read over the panel now instead of behind it, the trees fit inside their panels — no more icons spilling past the edges or crowding each other — the panes sit higher, using the room at the top of the page, and Clear works on both panels now, not just the right one.

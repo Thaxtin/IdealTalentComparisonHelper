@@ -57,8 +57,19 @@ local function SortedHeldNodes(catalog, build)
     return held
 end
 
+-- The icons a line carries: the picked entry's icon, as a list.
+-- A line today has exactly one source talent, so the list holds
+-- one icon (or none, when the entry's icon could not be read);
+-- the list shape is the contract — a line with several source
+-- talents carries each of theirs, in order (see DisplayText).
+local function LineIcons(entry)
+    if entry and entry.icon ~= nil then return { entry.icon } end
+    return {}
+end
+
 -- BuildLines(catalog, build) -> array of
---   { key=, nodeID=, name=, text=, kind="effect"|"uncatalogued"|"partial" }
+--   { key=, nodeID=, name=, text=, icons={...},
+--     kind="effect"|"uncatalogued"|"partial" }
 -- key is (nodeID, effectIndex) so the diff can track a single effect
 -- across two builds — a pure rank change lands in "changed" with both
 -- numbers, never vanishes.
@@ -69,6 +80,7 @@ function Summary.BuildLines(catalog, build)
         local node = catalog.nodes[nodeID]
         local entry = node.entryByID[pick.entry]
         local name = entry and entry.name or Model.NodeName(catalog, nodeID)
+        local icons = LineIcons(entry)
         local row = DB.Lookup(catalog.kind, catalog.classFile, name)
         -- The diff key carries the ENTRY as well as the effect index:
         -- a rank change on the same entry is "changed"; a choice swap
@@ -78,7 +90,7 @@ function Summary.BuildLines(catalog, build)
             lines[#lines + 1] = {
                 key = keyBase .. "0", nodeID = nodeID, name = name,
                 text = name .. " — effect not yet catalogued.",
-                kind = "uncatalogued",
+                icons = icons, kind = "uncatalogued",
             }
         else
             for ei, effect in ipairs(row.effects) do
@@ -86,7 +98,8 @@ function Summary.BuildLines(catalog, build)
                 if text then
                     lines[#lines + 1] = {
                         key = keyBase .. ei, nodeID = nodeID,
-                        name = name, text = text, kind = "effect",
+                        name = name, text = text, icons = icons,
+                        kind = "effect",
                     }
                 end
             end
@@ -94,7 +107,7 @@ function Summary.BuildLines(catalog, build)
                 lines[#lines + 1] = {
                     key = keyBase .. "partial", nodeID = nodeID, name = name,
                     text = name .. " — one further effect is not yet catalogued at this rank.",
-                    kind = "partial",
+                    icons = icons, kind = "partial",
                 }
             end
         end
@@ -102,11 +115,71 @@ function Summary.BuildLines(catalog, build)
     return lines
 end
 
--- Plain text block for display (one string per line record).
+-- ---------------------------------------------------------------------------
+-- Line icons (1.0.13 — Thaxtin's direction from his live pass on
+-- 1.0.12: "lets put each icon(s) of talent to the left of each
+-- summary line"). Every summary line that describes a talent
+-- carries that talent's icon at its left, so a line can be matched
+-- to its tree tile at a glance. The icon rides the DISPLAY text
+-- only, as an inline texture escape: line.text stays the plain
+-- words, because the diff compares text (a rank change must land
+-- in "changed") and the compare block renders its own lines.
+--
+-- The icon is the picked entry's — the entry the line's numbers
+-- describe — resolved override-first at read time (Adapter's
+-- ResolveEntryDisplay), NOT looked up in the effect catalogue:
+-- an uncatalogued talent's line carries its icon exactly like a
+-- catalogued one's. A line with several source talents carries
+-- each of their icons, in order. A line with no talent behind it
+-- (framing text) carries none. An icon that cannot be read
+-- renders NO markup at all — the line stands as it always did,
+-- never a broken texture escape or a placeholder box.
+-- ---------------------------------------------------------------------------
+
+-- GameFontNormal's nominal size — the summary box's font
+-- (UI.MakeScrollText). Matching the escape's height to the font
+-- keeps the rendered line height, and with it SetScrollText's
+-- sizing, exactly what it was without icons: the texture never
+-- grows a line, and the summary can never creep over the tree.
+local ICON_SIZE = 12
+
+-- One icon value -> its inline texture escape, or nil when the
+-- value cannot be rendered: a file ID (number) or a texture path
+-- (string) are the client's two shapes; anything else — and any
+-- string carrying the escape's own delimiters, which would
+-- corrupt the markup — is not read, and the line goes without.
+local function IconEscape(icon)
+    if type(icon) == "number" then
+        if icon <= 0 then return nil end
+        return "|T" .. icon .. ":" .. ICON_SIZE .. ":" .. ICON_SIZE .. "|t"
+    end
+    if type(icon) == "string" and icon ~= "" and not icon:find("[|:]") then
+        return "|T" .. icon .. ":" .. ICON_SIZE .. ":" .. ICON_SIZE .. "|t"
+    end
+    return nil
+end
+Summary.IconEscape = IconEscape
+
+-- The display form of one line record: its icons as inline
+-- textures at the left, then the words. The space after the
+-- escapes is the wrap point — the icons stay on the line's first
+-- row and the words wrap after them, never stranding an icon
+-- alone on a row of its own.
+function Summary.DisplayText(line)
+    local parts = {}
+    for _, icon in ipairs(line.icons or {}) do
+        local esc = IconEscape(icon)
+        if esc then parts[#parts + 1] = esc end
+    end
+    if #parts == 0 then return line.text end
+    return table.concat(parts, " ") .. " " .. line.text
+end
+
+-- Display text block (one string per line record, icons inline).
 function Summary.BuildText(catalog, build)
     local out = {}
     for _, line in ipairs(Summary.BuildLines(catalog, build)) do
-        out[#out + 1] = line.text
+        out[#out + 1] = Summary.DisplayText(line)
     end
     if #out == 0 then
         out[1] = "No points placed — nothing to summarise."

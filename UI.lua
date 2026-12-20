@@ -648,8 +648,12 @@ function Panel:RefreshSummary()
     local texts = {}
     local q = self.searchText
     for _, line in ipairs(lines) do
-        local t = line.text
-        if q and q ~= "" and t:lower():find(q, 1, true) then
+        -- Display text: the line's talent icon rides at its left
+        -- (1.0.13). The search still matches the plain words —
+        -- never the icon markup — so a search for a texture's
+        -- name can't light up every line.
+        local t = Summary.DisplayText(line)
+        if q and q ~= "" and line.text:lower():find(q, 1, true) then
             t = "|cffffff00>> " .. t .. "|r"
         end
         texts[#texts + 1] = t
@@ -1068,6 +1072,25 @@ function UI.RefreshCompare(kind)
     local page = UI.pages[kind]
     if not page or not page.compareBox then return end
     local a, b = page.left, page.right
+    -- The heading names the compared builds by where they
+    -- actually sit (1.0.13, appended — Thaxtin's live catch on
+    -- 1.0.12): the words are derived from what each panel holds
+    -- at render time, never assumed. The text used to be baked
+    -- in at page build ("sandbox (right) against live (left)")
+    -- and stood unchanged when he cleared the left pane and
+    -- loaded Live into the right — the comparison itself was
+    -- right and its heading read exactly backwards. With a
+    -- panel empty, the heading falls back to the position-only
+    -- form, which is true in every state.
+    if page.compareLabel then
+        if a.build and b.build then
+            page.compareLabel:SetText(string.format(
+                "Compare — %s (right) against %s (left)",
+                b.build.source or "build", a.build.source or "build"))
+        else
+            page.compareLabel:SetText("Compare — right panel against left panel")
+        end
+    end
     if not a.build or not b.build or not a.catalog then
         SetScrollText(page.compareBox, { "Load builds into both panels to compare them." })
         return
@@ -1318,10 +1341,12 @@ local function BuildPanelPage(kind, withLevel)
     BuildGuideBar(page, kind, withLevel)
     page.left = Panel.new(pageFrame, kind, "left", 10, -76)
     page.right = Panel.new(pageFrame, kind, "right", PAGE_W - PANEL_W - 10, -76)
-    -- The compare heading is a landmark: gold (SOP §10).
+    -- The compare heading is a landmark: gold (SOP §10). Its
+    -- text starts in the position-only form; RefreshCompare
+    -- derives the named form from the panels' actual contents
+    -- on every refresh (1.0.13).
     local compLabel = MakeLabel(pageFrame,
-        kind == "legacy" and "Compare — right panel against left panel"
-            or "Compare — sandbox (right) against live (left)", 10, -584, nil, true)
+        "Compare — right panel against left panel", 10, -584, nil, true)
     page.compareLabel = compLabel
     page.compareBox = MakeScrollText(pageFrame, PAGE_W - 20, 60, 10, -602)
     UI.pages[kind] = page
