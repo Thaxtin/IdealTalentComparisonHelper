@@ -2,7 +2,7 @@
 
 **Status:** version 1.0.25 — in development, not yet published.
 
-See what a talent or Legacy build actually does, in plain English — and compare two builds side by side, gain and loss, in WoW Forever.
+Got Talent? We've got the answers!
 
 Lightweight, designed specifically for World of Warcraft Forever — not a port of a retail addon — and it works out of the box: open it, and your live build is already there, read from the game.
 
