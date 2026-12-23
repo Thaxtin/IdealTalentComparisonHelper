@@ -11,43 +11,41 @@
 -- no code path runs. Adapter.lua is the only file that reads the
 -- client's trait data, and Store.lua owns every SavedVariable —
 -- the settings this file keeps (Store "titan") say what the feed
--- shows and what its clicks do, nothing more.
+-- shows, nothing more.
 --
--- 1.0.7 — the display and settings design (scope ledger L53, settled
--- 2026-12-02, built 2026-12-18). The mechanisms below were read in
--- Titan Panel's own source before a line was designed (the copy on
--- file in the family's peer sweep):
---   * The feed is a broker DATA SOURCE, not a launcher: TitanLDB
---     shows a data source's text on the bar and never a launcher's
---     (its registry forces ShowRegularText off for launchers).
---     The bar text is Titan's label + text pair: the label carries
---     the short name (the standing Titan-button exception) and the
---     text carries ITCH's content; Titan's plugin list still gets
---     the full name via the menuText fix below.
---   * Clicks: TitanLDB creates the button registering left/right
---     clicks only, but Titan's registration routine
---     (Titan_G.plugins.AddMouseScripts, run for every plugin,
---     LDB ones included) re-registers left/right/MIDDLE, and
---     TitanLDB's OnClick passthrough forwards whatever button
---     arrives — so all three clicks reach the feed's OnClick.
---   * Titan builds every plugin a section inside its own settings
---     (TitanConfig's per-plugin group under "Titan Panel Addon
---     Control": Show, Show Icon, Show Label Text, Show Regular
---     Text, Right Side). Those toggles are Titan's and stay
---     Titan's — ITCH reads/flips them through Titan's own calls
---     (Titan_G.plugins.GetVar / SwapButtonSide /
---     Titan_G.bars.RemovePlugin, the same calls Titan's settings
---     page makes) and never keeps a private copy. ITCH's own
---     choices (bar content, spec format, click assignment) have
---     no hook into Titan's settings page, so they live in ITCH's
---     dropdown menu on the button itself.
---   * Middle-click (default) opens Titan's settings at ITCH's own
---     page: AceConfigDialog:Open("Titan Panel Addon Control",
---     <plugin id>) — a string second argument is the first element
---     of the options path (AceConfigDialog-3.0's own contract),
---     and Titan itself opens its sub-pages the same way. If the
---     deep link fails, Titan's settings open at the top instead;
---     if Titan isn't there at all, ITCH's menu opens.
+-- 1.0.26 (FIX-1026 item 4, Thaxtin's ruling 2026-12-20: the old
+-- menu was "way over complicated way too many clicks"): the
+-- hand-built dropdown, the click-assignment machinery, the
+-- middle-click action and the hand-rolled bar controls are
+-- DELETED. Clicks are fixed family-wide (SOP §17): left toggles
+-- the panel, right opens Titan's own standard menu, middle is
+-- unbound. The sole ITCH entry riding on Titan's menu is
+-- "Open the Legacy tab".
+--
+-- Mechanism (read at Titan's source before building, peer plumbing
+-- first): ITCH registers as an LDB data source, and TitanLDB
+-- builds its registry WITHOUT a menuTextFunction — but the
+-- registry is the live table on the Titan button frame, and
+-- Titan's menu builder (TitanMenu.lua TitanRightClickMenu_OnLoad)
+-- reads registry.menuTextFunction at open time. So ITCH writes
+-- its prepare function into the registry post-registration, the
+-- same guarded write FixTitanPluginListName already makes for
+-- menuText (proven live since 1.0.2), and right click calls
+-- TitanPanelRightClickMenu_Toggle(frame) — IMOB's shipped
+-- pattern. The prepare builds the menu from Titan's own helper
+-- kit: AddTitle, AddCommand for the one ITCH entry, then
+-- AddControlVars for Titan's standard block whole (separator,
+-- Show Icon, Show Label Text, Show Plugin Text, Display on
+-- Right Side, spacer, Hide — built from the registry's
+-- controlVariables, which TitanLDB sets). LDB carries the
+-- delegation; no brief amendment needed.
+--
+-- Bar content/display settings (Store "titan": content/show/spec)
+-- are FROZEN at their stored values this build (HQ ruling): the
+-- menu that set them is gone, and whether they move to the panel
+-- or die is Thaxtin/HQ's call, not this file's. The stored
+-- clicks table is likewise left in the save untouched and
+-- unread.
 
 local ADDON_NAME, ITCH = ...
 
@@ -60,76 +58,19 @@ local function Note(kind, detail)
 end
 
 -- ---------------------------------------------------------------------------
--- Settings (Store key "titan"; defaults mirror Store.lua's DEFAULTS)
+-- Settings (Store key "titan"; defaults mirror Store.lua's DEFAULTS).
+-- Frozen at stored values since 1.0.26 — read, never written here.
 -- ---------------------------------------------------------------------------
-local DEFAULT_CLICKS = {
-    LeftButton = "window",
-    RightButton = "menu",
-    MiddleButton = "settings",
-}
-
 local function Settings()
     local s = ITCH.Store and ITCH.Store.GetSetting("titan")
     if type(s) ~= "table" then
-        return {
-            content = "talents", show = "both", spec = "specsplit",
-            clicks = {
-                LeftButton = DEFAULT_CLICKS.LeftButton,
-                RightButton = DEFAULT_CLICKS.RightButton,
-                MiddleButton = DEFAULT_CLICKS.MiddleButton,
-            },
-        }
+        return { content = "talents", show = "both", spec = "specsplit" }
     end
-    -- Fill any missing piece (an older save, a hand-edited one) from
-    -- the defaults so readers never index a hole.
-    local clicks = type(s.clicks) == "table" and s.clicks or {}
     return {
         content = s.content or "talents",
         show = s.show or "both",
         spec = s.spec or "specsplit",
-        clicks = {
-            LeftButton = clicks.LeftButton or DEFAULT_CLICKS.LeftButton,
-            RightButton = clicks.RightButton or DEFAULT_CLICKS.RightButton,
-            MiddleButton = clicks.MiddleButton or DEFAULT_CLICKS.MiddleButton,
-        },
     }
-end
-
-local function SetTitan(key, value)
-    local cur = ITCH.Store and ITCH.Store.GetSetting("titan")
-    if type(cur) ~= "table" then return end
-    cur[key] = value
-end
-
-local function SetClick(button, action)
-    local cur = ITCH.Store and ITCH.Store.GetSetting("titan")
-    if type(cur) ~= "table" then return end
-    if type(cur.clicks) ~= "table" then cur.clicks = {} end
-    cur.clicks[button] = action
-end
-
--- Click actions. Defaults (2026-12-05 correction respected): no
--- click opens a different tab by default — the plain click opens
--- the window; opening the Legacy tab is the user's own reassignment.
-local ACTIONS = {
-    window = { menu = "Open the window", hint = "open the window" },
-    legacy = { menu = "Open the Legacy tab", hint = "open the Legacy tab" },
-    menu = { menu = "ITCH Titan settings", hint = "ITCH Titan settings" },
-    settings = { menu = "Titan Panel settings (ITCH's page)",
-                 hint = "Titan Panel settings for ITCH" },
-    none = { menu = "Nothing", hint = nil },
-}
-local ACTION_ORDER = { "window", "legacy", "menu", "settings", "none" }
-local BUTTONS = { "LeftButton", "RightButton", "MiddleButton" }
-local BUTTON_LABEL = {
-    LeftButton = "Left click", RightButton = "Right click",
-    MiddleButton = "Middle click",
-}
-
-local function ActionFor(settings, button)
-    local a = settings.clicks[button]
-    if not a or not ACTIONS[a] then return "window" end
-    return a
 end
 
 -- ---------------------------------------------------------------------------
@@ -185,51 +126,15 @@ local function FetchSegment(kind, specFormat)
 end
 
 -- ---------------------------------------------------------------------------
--- Titan's own per-plugin variables, through Titan's own calls (the
--- same ones Titan's settings page makes). All guarded: no Titan, no
--- call, no error — and nothing is stored in ITCH's save, so Titan's
--- settings and ITCH's can never disagree about whose copy wins.
--- ---------------------------------------------------------------------------
-local function TitanPlugins()
-    local tg = _G.Titan_G
-    return tg and tg.plugins or nil
-end
-
-local function RightSide()
-    local plugins = TitanPlugins()
-    if not plugins or not plugins.GetVar then return nil end
-    local ok, v = pcall(plugins.GetVar, ITCH.NAME, "DisplayOnRightSide")
-    if not ok then return nil end
-    return v and true or false
-end
-
-local function ToggleRightSide()
-    local plugins = TitanPlugins()
-    if not plugins or not plugins.SwapButtonSide then return end
-    local ok = pcall(plugins.SwapButtonSide, ITCH.NAME)
-    if not ok then Note("error", "Titan right-side swap failed") end
-end
-
-local function CanHide()
-    local tg = _G.Titan_G
-    return tg and tg.bars and tg.bars.RemovePlugin ~= nil
-end
-
-local function HideFromBar()
-    local tg = _G.Titan_G
-    if not tg or not tg.bars or not tg.bars.RemovePlugin then return end
-    -- The exact call Titan's own settings page makes for its Show
-    -- toggle. The way back is the same page: the plugin's section
-    -- stays in Titan's settings whether the button is shown or not.
-    local ok = pcall(tg.bars.RemovePlugin, ITCH.NAME)
-    if not ok then Note("error", "Titan hide-plugin call failed") end
-end
-
--- ---------------------------------------------------------------------------
 -- The feed object and its display
 -- ---------------------------------------------------------------------------
 local feedObject = nil
 local lastAppliedShow = nil
+
+local function TitanPlugins()
+    local tg = _G.Titan_G
+    return tg and tg.plugins or nil
+end
 
 local function ApplyDisplay()
     if not feedObject then return end
@@ -263,157 +168,84 @@ local function RefreshBar()
 end
 
 -- ---------------------------------------------------------------------------
--- Titan's settings, opened at ITCH's own page (see the header note
--- for the mechanism). Returns true when Titan's settings opened.
+-- Button tooltips (SOP §19, 1.0.26): ONE skeleton, ONE shared
+-- composer, mirrored information block on both buttons. Header is
+-- acronym + version from the .toc; the information block is the
+-- live talent segment and the Legacy segment (label-and-value,
+-- live numbers — an empty segment simply does not show, never a
+-- static line); the click lines are the caller's exact words.
+-- Minimap.lua calls this with its own click lines, so the block
+-- is identical by construction.
 -- ---------------------------------------------------------------------------
-local function OpenTitanSettings()
-    if type(LibStub) == "function" or type(LibStub) == "table" then
-        local ok, dialog = pcall(LibStub, "AceConfigDialog-3.0", true)
-        if ok and dialog and dialog.Open then
-            if pcall(dialog.Open, dialog, "Titan Panel Addon Control", ITCH.NAME) then
-                return true
-            end
-        end
+local function TooltipLines(clickLines)
+    RefreshBar()
+    local lines = { ITCH.SHORT .. " " .. ITCH.VERSION }
+    if talentSegment ~= "" then lines[#lines + 1] = talentSegment end
+    if legacySegment ~= "" then
+        lines[#lines + 1] = "Legacy: " .. legacySegment
     end
-    local tg = _G.Titan_G
-    if tg and tg.config and tg.config.OpenConfig then
-        if pcall(tg.config.OpenConfig, "ITCH Titan button") then return true end
+    for _, line in ipairs(clickLines or {}) do
+        lines[#lines + 1] = line
     end
-    return false
+    return lines
 end
 
 -- ---------------------------------------------------------------------------
--- ITCH's own Titan settings menu (a dropdown on the button). The
--- menu's DATA is built by MenuData / MenuClickData and its effects
--- run through ApplyMenuEntry, so the suite can exercise both without
--- a dropdown ever opening; OpenMenu only renders that data.
+-- Titan's standard menu, delegated whole (see the header note for
+-- the mechanism). The prepare function Titan calls at open time:
+-- title, the sole ITCH entry, then Titan's own block.
 -- ---------------------------------------------------------------------------
-local function MenuData()
-    local s = Settings()
-    local items = {}
-    local function add(entry) items[#items + 1] = entry end
-    local function radio(group, value, text)
-        add({ kind = "radio", group = group, value = value, text = text,
-              checked = s[group] == value })
+local function PrepareMenu()
+    if type(_G.TitanPanelRightClickMenu_AddTitle) == "function" then
+        _G.TitanPanelRightClickMenu_AddTitle(ITCH.NAME)
     end
-    add({ kind = "title", text = "Bar shows" })
-    radio("content", "talents", "Talent build")
-    radio("content", "legacy", "Legacy")
-    radio("content", "both", "Talent build and Legacy")
-    add({ kind = "title", text = "Shown as" })
-    radio("show", "both", "Icon and text")
-    radio("show", "icon", "Icon only")
-    radio("show", "text", "Text only")
-    add({ kind = "title", text = "Spec shows" })
-    radio("spec", "specsplit", "Spec name and split (Demonology 11/15/0)")
-    radio("spec", "spec", "Spec name only")
-    radio("spec", "numbers", "Split numbers only")
-    radio("spec", "neither", "Neither")
-    add({ kind = "title", text = "Clicks" })
-    for _, button in ipairs(BUTTONS) do
-        add({ kind = "submenu", text = BUTTON_LABEL[button] .. " does",
-              menuList = "clicks:" .. button })
+    if type(_G.TitanPanelRightClickMenu_AddCommand) == "function" then
+        _G.TitanPanelRightClickMenu_AddCommand("Open the Legacy tab", "legacy",
+            function() ITCH.UI.Toggle("legacy") end)
     end
-    local rs = RightSide()
-    if rs ~= nil then
-        add({ kind = "toggle", run = "rightSide",
-              text = "Show on the right side of the bar", checked = rs })
-    end
-    if CanHide() then
-        add({ kind = "action", run = "hide", text = "Hide ITCH from the bar" })
-    end
-    return items
-end
-
-local function MenuClickData(button)
-    local s = Settings()
-    local current = ActionFor(s, button)
-    local items = {}
-    for _, action in ipairs(ACTION_ORDER) do
-        items[#items + 1] = {
-            kind = "radio", group = "click", button = button,
-            value = action, text = ACTIONS[action].menu,
-            checked = current == action,
-        }
-    end
-    return items
-end
-
-local function ApplyMenuEntry(entry)
-    if entry.kind == "radio" then
-        if entry.group == "click" then
-            SetClick(entry.button, entry.value)
-        elseif entry.group == "content" or entry.group == "show"
-            or entry.group == "spec" then
-            SetTitan(entry.group, entry.value)
-        end
-        RefreshBar()
-    elseif entry.kind == "toggle" and entry.run == "rightSide" then
-        ToggleRightSide()
-    elseif entry.kind == "action" and entry.run == "hide" then
-        HideFromBar()
+    if type(_G.TitanPanelRightClickMenu_AddControlVars) == "function" then
+        _G.TitanPanelRightClickMenu_AddControlVars(ITCH.NAME)
     end
 end
 
-local menuFrame = nil
-
-local function MenuInit(_, level, menuList)
-    local entries
-    if level == 2 and type(menuList) == "string" then
-        local button = menuList:match("^clicks:(%a+)$")
-        entries = button and MenuClickData(button) or {}
-    else
-        entries = MenuData()
-    end
-    for _, entry in ipairs(entries) do
-        local info = _G.UIDropDownMenu_CreateInfo()
-        info.text = entry.text
-        info.isTitle = entry.kind == "title" or nil
-        info.notCheckable = entry.kind == "title" or entry.kind == "action"
-            or entry.kind == "submenu" or nil
-        info.checked = entry.checked or nil
-        info.keepShownOnClick = entry.kind == "radio"
-            or entry.kind == "toggle" or nil
-        if entry.kind == "submenu" then
-            info.hasArrow = true
-            info.menuList = entry.menuList
-        elseif entry.kind ~= "title" then
-            local captured = entry
-            info.func = function() ApplyMenuEntry(captured) end
-        end
-        _G.UIDropDownMenu_AddButton(info, level)
-    end
-end
-
-local function OpenMenu(anchorFrame)
-    if not (_G.UIDropDownMenu_Initialize and _G.UIDropDownMenu_CreateInfo
-        and _G.ToggleDropDownMenu) then
+local function OpenTitanMenu(frame)
+    if not frame or type(_G.TitanPanelRightClickMenu_Toggle) ~= "function" then
         return false
     end
-    if not menuFrame then
-        menuFrame = CreateFrame("Frame", "ITCHTitanMenu", UIParent,
-            "UIDropDownMenuTemplate")
+    -- The registry write, repeated here so the menu works even if
+    -- the PLAYER_ENTERING_WORLD fix ran before Titan registered
+    -- the plugin (the write is idempotent).
+    if type(frame.registry) == "table" then
+        frame.registry.menuTextFunction = PrepareMenu
     end
-    _G.UIDropDownMenu_Initialize(menuFrame, MenuInit)
-    _G.ToggleDropDownMenu(1, nil, menuFrame, anchorFrame or UIParent, 0, 0)
-    return true
+    -- Hide the hover tooltips first so the menu opens in front
+    -- (IMOB's shipped pattern).
+    if _G.TitanPanelTooltip and _G.TitanPanelTooltip.Hide then
+        pcall(_G.TitanPanelTooltip.Hide, _G.TitanPanelTooltip)
+    end
+    if _G.GameTooltip and _G.GameTooltip.Hide then
+        pcall(_G.GameTooltip.Hide, _G.GameTooltip)
+    end
+    local ok = pcall(_G.TitanPanelRightClickMenu_Toggle, frame)
+    if not ok then Note("error", "Titan menu toggle failed") end
+    return ok
 end
 
 -- ---------------------------------------------------------------------------
--- Clicks
+-- Clicks — fixed map (SOP §17): left toggles the panel (the same
+-- toggle as the minimap button), right is Titan's menu, middle
+-- is unbound (§19: not used by default; ITCH has no necessity
+-- case). Returns the action name for the suite's pin.
 -- ---------------------------------------------------------------------------
 local function HandleClick(button, frame)
-    local action = ActionFor(Settings(), button)
-    if action == "window" then
+    if button == "LeftButton" then
         ITCH.UI.Toggle("talents")
-    elseif action == "legacy" then
-        ITCH.UI.Toggle("legacy")
-    elseif action == "menu" then
-        OpenMenu(frame)
-    elseif action == "settings" then
-        if not OpenTitanSettings() then OpenMenu(frame) end
+        return "window"
+    elseif button == "RightButton" then
+        OpenTitanMenu(frame)
+        return "menu"
     end
-    return action
+    return "none"
 end
 
 -- ---------------------------------------------------------------------------
@@ -508,22 +340,22 @@ local function RegisterBrokerFeed()
         icon = "Interface\\Icons\\INV_Misc_Book_09",
         OnClick = function(frame, button) HandleClick(button, frame) end,
         OnTooltipShow = function(tooltip)
-            -- Mirror rule (2026-12-14): both button tooltips open
-            -- with the short name + the .toc version.
-            tooltip:AddLine(ITCH.SHORT .. " " .. ITCH.VERSION)
-            -- The tooltip always carries both builds (the 2026-12-02
-            -- design: Legacy lives here even when the bar doesn't
-            -- show it), then what the clicks currently do.
-            if talentSegment ~= "" then tooltip:AddLine(talentSegment, 1, 1, 1) end
-            if legacySegment ~= "" then
-                tooltip:AddLine("Legacy: " .. legacySegment, 1, 1, 1)
-            end
-            local s = Settings()
-            for _, button in ipairs(BUTTONS) do
-                local a = ACTIONS[ActionFor(s, button)]
-                if a and a.hint then
-                    tooltip:AddLine(BUTTON_LABEL[button] .. ": " .. a.hint .. ".",
-                        0.7, 0.7, 0.7)
+            -- SOP §19 skeleton via the shared composer; Titan's
+            -- click lines, exact words. No drag line — Titan's
+            -- lock setting can disable dragging, and a line must
+            -- not promise what settings may have switched off.
+            local lines = TooltipLines({
+                "Left click: toggle panel",
+                "Right click: Options",
+            })
+            for i, line in ipairs(lines) do
+                if i == 1 then
+                    tooltip:AddLine(line)
+                elseif line == "Left click: toggle panel"
+                    or line == "Right click: Options" then
+                    tooltip:AddLine(line, 0.7, 0.7, 0.7)
+                else
+                    tooltip:AddLine(line, 1, 1, 1)
                 end
             end
         end,
@@ -541,11 +373,15 @@ end
 -- there, from PLAYER_ENTERING_WORLD (after Titan has registered
 -- the plugin), separates the list from the bar without touching
 -- the bar. Guarded: no Titan button, no write, no error.
+-- 1.0.26: the same write seats registry.menuTextFunction, the
+-- prepare Titan's menu builder reads at open time (TitanLDB
+-- builds the registry without one).
 local function FixTitanPluginListName()
     local button = _G["TitanPanel" .. ITCH.NAME .. "Button"]
     if not button or type(button.registry) ~= "table" then return end
     button.registry.menuText = ITCH.NAME
     button.registry.menuText_NC = ITCH.NAME
+    button.registry.menuTextFunction = PrepareMenu
 end
 
 -- ---------------------------------------------------------------------------
@@ -577,13 +413,11 @@ ITCH.Titan = {
     Settings = Settings,
     FormatSegment = FormatSegment,
     ComposeDisplay = ComposeDisplay,
-    ActionFor = ActionFor,
     HandleClick = HandleClick,
-    MenuData = MenuData,
-    MenuClickData = MenuClickData,
-    ApplyMenuEntry = ApplyMenuEntry,
-    OpenTitanSettings = OpenTitanSettings,
-    RightSide = RightSide,
+    PrepareMenu = PrepareMenu,
+    OpenTitanMenu = OpenTitanMenu,
+    TooltipLines = TooltipLines,
     RefreshBar = RefreshBar,
     GetFeedObject = function() return feedObject end,
+    GetSegments = function() return talentSegment, legacySegment end,
 }

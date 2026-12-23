@@ -1,5 +1,17 @@
 # Ideal Talent Comparison Helper — Changelog
 
+## 1.0.26
+
+The next point ITCH points to is marked on the tile again — with the same pulsing badge the search uses, worn on the opposite corner so the two never read as one. The glow the last build tried does not exist on this client, so it showed nothing; this badge is the game's own art and renders.
+
+ITCH now puts its own small button on the game's talent window and on the Legacy tree tab. It is dressed like the game's own buttons so it belongs there, and one click opens ITCH on the matching tab — talents from the talent window, Legacy from the Legacy window.
+
+The summary columns can be dragged wider or narrower by the handles between them, and ITCH remembers the width. The two summaries stay the same width as each other, and the gain / loss figures re-fit themselves to the middle column.
+
+The Titan Panel button's right-click menu is Titan's own standard menu now, with one ITCH entry on top — Open the Legacy tab. The old settings maze is gone; left click still toggles the window. Both button tooltips — Titan and minimap — now show your live talent and Legacy builds and say exactly what each click does.
+
+Small honesty fixes: the minimap tick and the level slider no longer print over each other, the About page follows the family shape with the addon's one-liner under its title, the banner carries the name and version alone, and ITCH no longer prints an update line into your chat. Under the hood, the talent rules now use the game's real points thresholds, read from the tree itself.
+
 ## 1.0.25
 
 The Import and Export windows are laid out the way you asked: the working parts stand at the top, the explanation sits below them in a bigger, readable type — in Export, one format per line — and every one of the four windows is only as tall as what's in it. The Close button is gone; all four windows close from the X in the upper right, like the main window.
@@ -10,7 +22,7 @@ Following a build is Follow everywhere now: the button says Follow and Unfollow,
 
 Copy your live build into the right panel and it lands as what it is — a sandbox copy of your live build — ready to plan in straight away. A build you saved under the suggested name shows that name once in its header, not twice.
 
-The next point ITCH points to wears a ring of light now — the game's own glow for the talent that can be taken next — and the talent's picture stays right there inside it, so you can see what it is, not just where.
+The black block that used to cover the next point's talent is gone. Its replacement glow does not show on the Forever client yet, so for now the sentence at the top names the next point without a marker on the tile — a visible marker follows in the next update.
 
 ## 1.0.24
 

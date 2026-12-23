@@ -327,13 +327,25 @@ local function FetchNode(configID, nodeID)
     end
 
     -- Point gates: conditions on this node that demand points already
-    -- spent in the tree before the node may be taken.
+    -- spent in the tree before the node may be taken. 1.0.26
+    -- (FIX-1026 item 9, HQ ruling): spentAmountRequired > 0 counts
+    -- as a gate IN SUBSTANCE — the isGate flag is no longer
+    -- required. The Lab's 2026-12-20 conditions read settled it:
+    -- every Warlock condition is isGate=false, yet the game
+    -- enforces the thresholds (gated nodes read isAvailable=false;
+    -- tooltips say "Spend N more points in X Talents"), so a Model
+    -- planning as if no thresholds exist can sequence a deep node
+    -- before its threshold is reachable by points alone. The
+    -- bounded risk — a non-gate condition in another tree read as
+    -- one — is mitigated by the currency match: FinishCatalog
+    -- prunes any gate whose currency is not one of the tree's own
+    -- (catalog.gateCurrencies, filled by each fetch).
     for _, condID in ipairs(PlainIDList(info.conditionIDs, "node condition IDs")) do
         local cond = callAPI("C_Traits.GetConditionInfo",
             C("C_Traits", "GetConditionInfo"), configID, condID)
         if cond and not SecretTable(cond, "gate condition") then
             local required = PlainNumber(cond.spentAmountRequired, "gate requirement")
-            if PlainValue(cond.isGate, "gate flag") == true and required and required > 0 then
+            if required and required > 0 then
                 node.gates[#node.gates + 1] = {
                     required = required,
                     currencyID = PlainValue(cond.traitCurrencyID, "gate currency"),
@@ -346,6 +358,24 @@ local function FetchNode(configID, nodeID)
 end
 
 local function FinishCatalog(catalog)
+    -- Currency match (1.0.26, item 9 mitigation): a gate survives
+    -- only when its currency is one of the tree's own, as the
+    -- fetch recorded them in catalog.gateCurrencies. A fetch that
+    -- could not read its tree currencies leaves the set nil and
+    -- gates stand unpruned — pruning on no evidence would drop
+    -- real thresholds.
+    if type(catalog.gateCurrencies) == "table" then
+        for _, node in pairs(catalog.nodes) do
+            local kept = {}
+            for _, gate in ipairs(node.gates) do
+                if gate.currencyID ~= nil
+                    and catalog.gateCurrencies[gate.currencyID] then
+                    kept[#kept + 1] = gate
+                end
+            end
+            node.gates = kept
+        end
+    end
     -- Assign each node to a display group: the first of its groupIDs
     -- that matches a display group wins; unmatched nodes fall to group 1.
     for _, node in pairs(catalog.nodes) do
@@ -565,10 +595,16 @@ function Adapter.FetchClassCatalog()
     local currencyRows = callAPI("C_Traits.GetTreeCurrencyInfo",
         C("C_Traits", "GetTreeCurrencyInfo"), configID, treeIDs[1], true)
     if type(currencyRows) == "table" and not SecretTable(currencyRows, "talent currency rows") then
+        -- The tree's own currencies, for FinishCatalog's gate
+        -- currency match (1.0.26).
+        catalog.gateCurrencies = {}
         for _, row in ipairs(currencyRows) do
             if type(row) == "table" and not SecretTable(row, "talent currency row") then
                 local quantity = PlainNumber(row.quantity, "talent currency quantity")
                 local rowCurrency = PlainValue(row.traitCurrencyID, "talent currency ID")
+                if rowCurrency ~= nil then
+                    catalog.gateCurrencies[rowCurrency] = true
+                end
                 if quantity and (not gateCurrency or rowCurrency == gateCurrency) then
                     catalog.unspent = catalog.unspent + quantity
                     catalog.currencyID = rowCurrency
@@ -606,6 +642,7 @@ function Adapter.FetchLegacyCatalog()
         classFile = "LEGACY", classID = 0, className = "Legacy",
         groups = {}, nodes = {}, nodeOrder = {},
         currencyID = currencyID, unspent = 0, cap = nil, spent = 0,
+        gateCurrencies = { [currencyID] = true },
     }
 
     for i, treeID in ipairs(treeIDs) do

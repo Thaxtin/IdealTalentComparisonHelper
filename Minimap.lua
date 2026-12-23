@@ -3,9 +3,12 @@
 -- registered click (LeftButtonUp), an OnClick that branches on nothing
 -- except the drag guard, the game's own talents icon (never the Ideal
 -- seal — house rule), rim dragging with the position saved, and a
--- tooltip opening with the short name + version (the 2026-12-14
--- mirror rule: both button tooltips do) + one plain action line +
--- one drag line.
+-- tooltip on the SOP §19 skeleton (1.0.26): header acronym +
+-- version, the mirrored live information block (the shared
+-- composer in Titan.lua — identical on both buttons by
+-- construction), then the exact click lines. No right-click
+-- line: the button has no menu (SOP §17 empty-menu exception,
+-- Jason's ruling 2026-12-20).
 -- Hideable from the window's tick box; /itch is the way back in.
 
 local _, ITCH = ...
@@ -78,9 +81,26 @@ function Minimap.Create()
     end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:AddLine(ITCH.SHORT .. " " .. ITCH.VERSION)
-        GameTooltip:AddLine("Click: open the addon window.", 1, 1, 1)
-        GameTooltip:AddLine("Drag: move this button around the minimap.", 0.7, 0.7, 0.7)
+        local clickLines = {
+            "Left click: toggle panel",
+            "Left click and hold: drag",
+        }
+        local lines
+        if ITCH.Titan and ITCH.Titan.TooltipLines then
+            lines = ITCH.Titan.TooltipLines(clickLines)
+        else
+            lines = { ITCH.SHORT .. " " .. ITCH.VERSION }
+            for _, l in ipairs(clickLines) do lines[#lines + 1] = l end
+        end
+        for i, line in ipairs(lines) do
+            if i == 1 then
+                GameTooltip:AddLine(line)
+            elseif line == clickLines[1] or line == clickLines[2] then
+                GameTooltip:AddLine(line, 0.7, 0.7, 0.7)
+            else
+                GameTooltip:AddLine(line, 1, 1, 1)
+            end
+        end
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)

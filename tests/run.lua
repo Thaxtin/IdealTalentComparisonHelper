@@ -366,7 +366,7 @@ _G.ITCHDB = nil
 _G.IdealTalentComparisonHelperDB = nil
 Store.Init()
 ITCH.UI.Build()
-eq("S11 window title", ITCH.UI.titleLabel:GetText(), "Ideal Talent Comparison Helper v1.0.25")
+eq("S11 window title", ITCH.UI.titleLabel:GetText(), "Ideal Talent Comparison Helper v1.0.26")
 ITCH.UI.ShowPage("talents")
 local page = ITCH.UI.pages.talents
 check("S11 left panel holds live", page.left.build ~= nil and page.left.build.source == "live")
@@ -437,7 +437,9 @@ btn:FireScript("OnClick")
 check("S11 minimap click opens window", ITCH.UI.frame:IsShown())
 
 -- ===========================================================================
--- S12 — What's New: fresh installs silent, update fires exactly once
+-- S12 — What's New: fresh installs silent; the update chat line
+-- is deleted outright since 1.0.26 (SOP §18 evening amendment) —
+-- bookkeeping stands, nothing prints
 -- ===========================================================================
 Harness.chatWindows = { [1] = "General" }
 _G.ITCHDB = nil
@@ -454,10 +456,11 @@ IdealTalentComparisonHelperDB.everInstalled = true
 IdealTalentComparisonHelperDB.whatsNewSeen = {}
 Harness.chatLog = {}
 ITCH.Core.CheckWhatsNew()
-eq("S12 update line fires", #Harness.chatLog, 1)
-contains("S12 update line text", Harness.chatLog[1] and Harness.chatLog[1].msg, "Updated to 1.0.25")
+eq("S12 update login prints nothing", #Harness.chatLog, 0)
+check("S12 update seen-state recorded",
+    IdealTalentComparisonHelperDB.whatsNewSeen[ITCH.VERSION] == true)
 ITCH.Core.CheckWhatsNew()
-eq("S12 update line fires only once", #Harness.chatLog, 1)
+eq("S12 second login still silent", #Harness.chatLog, 0)
 -- Test-frame routing: with a "Test" chat window, prints land there.
 Harness.chatWindows = { [1] = "General", [2] = "Test" }
 Harness.chatLog = {}
@@ -496,7 +499,7 @@ local BACKDROP_CALLS = {
 local scanFiles = {
     "Core.lua", "Titan.lua", "Store.lua", "Log.lua", "Adapter.lua", "Model.lua", "EffectDB.lua",
     "EffectDB_Warlock.lua", "EffectDB_Legacy.lua", "Summary.lua",
-    "Guide.lua", "ImportExport.lua", "UI.lua", "Minimap.lua",
+    "Guide.lua", "ImportExport.lua", "UI.lua", "Minimap.lua", "FrameButtons.lua",
 }
 for _, file in ipairs(scanFiles) do
     local created = {}
@@ -527,7 +530,7 @@ end
 -- window + v1 layout, secret-value guards, button basics + .toc version
 -- ===========================================================================
 -- The version comes from the .toc through the metadata read.
-eq("S14 version from toc", ITCH.VERSION, "1.0.25")
+eq("S14 version from toc", ITCH.VERSION, "1.0.26")
 eq("S14 version matches metadata", ITCH.VERSION, Harness.addonMeta.Version)
 
 -- Wowhead: the exported link IS the genuine shape, and a genuine link
@@ -600,7 +603,7 @@ eq("S14 broker tocname", brokerObj and brokerObj.tocname, "IdealTalentComparison
 local brokerTip = { lines = {} }
 function brokerTip:AddLine(text) self.lines[#self.lines + 1] = text end
 if brokerObj then brokerObj.OnTooltipShow(brokerTip) end
-eq("S14 broker tooltip opens short name + version", brokerTip.lines[1], "ITCH 1.0.25")
+eq("S14 broker tooltip opens short name + version", brokerTip.lines[1], "ITCH 1.0.26")
 _G.LibStub = nil
 
 -- Titan plugin list: the guarded PLAYER_ENTERING_WORLD write puts the
@@ -625,7 +628,7 @@ if mBtn then
     GameTooltip.lines = {}
     mBtn:FireScript("OnEnter")
     eq("S14 minimap tooltip opens short name + version",
-        GameTooltip.lines and GameTooltip.lines[1], "ITCH 1.0.25")
+        GameTooltip.lines and GameTooltip.lines[1], "ITCH 1.0.26")
 end
 
 -- Secret values: the dedicated fixture marks a talent name, a
@@ -966,8 +969,19 @@ T.RefreshBar()
 eq("S18 feed label default", feed and feed.label, "ITCH")
 eq("S18 feed text default", feed and feed.text, "Demonology 11/15/0")
 
--- Titan's own variables, through a fake Titan_G recording the calls.
-local titanVars, titanCalls = { DisplayOnRightSide = false }, {}
+-- 1.0.26 (FIX-1026 item 4): the hand-built menu, click
+-- assignment and hand-rolled bar controls are DELETED; right
+-- click delegates to Titan's standard menu whole. The machinery
+-- symbols are gone, not merely unused.
+check("S18 menu machinery deleted",
+    T.MenuData == nil and T.MenuClickData == nil
+    and T.ApplyMenuEntry == nil and T.ActionFor == nil
+    and T.OpenTitanSettings == nil and T.RightSide == nil)
+
+-- Frozen bar settings (HQ ruling): stored values still drive the
+-- feed — text-only empties the label and hides the icon through
+-- Titan's own ShowIcon variable; content "both" joins segments.
+local titanVars, titanCalls = {}, {}
 local function titanCalled(what)
     for _, c in ipairs(titanCalls) do if c == what then return true end end
     return false
@@ -979,79 +993,70 @@ _G.Titan_G = {
             titanCalls[#titanCalls + 1] = "SetVar:" .. var .. "=" .. tostring(val)
             titanVars[var] = val
         end,
-        SwapButtonSide = function(_)
-            titanCalls[#titanCalls + 1] = "Swap"
-            titanVars.DisplayOnRightSide = not titanVars.DisplayOnRightSide
-        end,
         UpdateButton = function(_) end,
     },
-    bars = { RemovePlugin = function(_) titanCalls[#titanCalls + 1] = "Remove" end },
-    config = { OpenConfig = function(_) titanCalls[#titanCalls + 1] = "OpenConfig" return true end },
 }
-eq("S18 right side reads Titan's variable", T.RightSide(), false)
-local md = T.MenuData()
-local rsEntry = findEntry(md, function(e) return e.run == "rightSide" end)
-check("S18 menu offers the right-side toggle", rsEntry ~= nil and rsEntry.checked == false)
-T.ApplyMenuEntry(rsEntry)
-eq("S18 right side flipped through Titan's call", titanVars.DisplayOnRightSide, true)
-check("S18 right side used SwapButtonSide", titanCalled("Swap"))
-local hideEntry = findEntry(md, function(e) return e.run == "hide" end)
-check("S18 menu offers hide", hideEntry ~= nil)
-T.ApplyMenuEntry(hideEntry)
-check("S18 hide uses Titan's RemovePlugin", titanCalled("Remove"))
-check("S18 menu has click submenus",
-    findEntry(md, function(e) return e.kind == "submenu" end) ~= nil)
-local contentChecked = findEntry(md, function(e) return e.group == "content" and e.checked end)
-eq("S18 menu content check follows the setting", contentChecked and contentChecked.value, "talents")
+local tstore = Store.GetSetting("titan")
+tstore.show = "text"
+T.RefreshBar()
+eq("S18 frozen text-only label empties", feed.label, "")
+eq("S18 frozen text-only keeps the text", feed.text, "Demonology 11/15/0")
+check("S18 frozen text-only hides the icon via Titan", titanCalled("SetVar:ShowIcon=false"))
+tstore.content = "both"
+T.RefreshBar()
+eq("S18 frozen both joins the segments", feed.text, "Demonology 11/15/0 · Adventure 0/3/0")
+tstore.show = "both"
+tstore.content = "talents"
+T.RefreshBar()
+eq("S18 frozen icon restored via Titan", titanVars.ShowIcon, true)
+eq("S18 frozen label restored", feed.label, "ITCH")
+eq("S18 frozen content restored", feed.text, "Demonology 11/15/0")
 
--- Menu choices persist and drive the feed: text-only empties the
--- label and hides the icon through Titan's own ShowIcon variable;
--- content "both" joins the segments.
-T.ApplyMenuEntry(findEntry(T.MenuData(), function(e) return e.group == "show" and e.value == "text" end))
-eq("S18 text-only persists", Store.GetSetting("titan").show, "text")
-eq("S18 text-only label empties", feed.label, "")
-eq("S18 text-only keeps the text", feed.text, "Demonology 11/15/0")
-check("S18 text-only hides the icon via Titan", titanCalled("SetVar:ShowIcon=false"))
-T.ApplyMenuEntry(findEntry(T.MenuData(), function(e) return e.group == "content" and e.value == "both" end))
-eq("S18 both joins the segments", feed.text, "Demonology 11/15/0 · Adventure 0/3/0")
-T.ApplyMenuEntry(findEntry(T.MenuData(), function(e) return e.group == "show" and e.value == "both" end))
-eq("S18 icon restored via Titan", titanVars.ShowIcon, true)
-eq("S18 label restored", feed.label, "ITCH")
-T.ApplyMenuEntry(findEntry(T.MenuData(), function(e) return e.group == "content" and e.value == "talents" end))
-eq("S18 content restored", feed.text, "Demonology 11/15/0")
+-- Fixed click map (SOP §17): left toggles, right is Titan's
+-- menu, middle unbound.
+eq("S18 left click toggles the window", T.HandleClick("LeftButton", nil), "window")
+eq("S18 right click is Titan's menu", T.HandleClick("RightButton", nil), "menu")
+eq("S18 middle click unbound", T.HandleClick("MiddleButton", nil), "none")
 
--- Clicks: defaults, dispatch, and reassignment.
-eq("S18 default left action", T.ActionFor(T.Settings(), "LeftButton"), "window")
-eq("S18 default middle action", T.ActionFor(T.Settings(), "MiddleButton"), "settings")
-eq("S18 left click opens the window", T.HandleClick("LeftButton", nil), "window")
-eq("S18 right click is the menu (guarded, no dropdown globals)", T.HandleClick("RightButton", nil), "menu")
-eq("S18 middle click opens Titan settings", T.HandleClick("MiddleButton", nil), "settings")
-check("S18 middle click reached Titan's settings opener", titanCalled("OpenConfig"))
--- The deep link: AceConfigDialog opens Titan's addon-control app at
--- ITCH's own page (app name + plugin id as the path's first element).
-local acdCalls = {}
-local fakeACD = { Open = function(_, app, container)
-    acdCalls[#acdCalls + 1] = app .. "|" .. tostring(container) return true end }
-_G.LibStub = setmetatable({}, { __call = function(_, lib)
-    if lib == "AceConfigDialog-3.0" then return fakeACD end return nil end })
-eq("S18 deep link opens Titan settings", T.OpenTitanSettings(), true)
-eq("S18 deep link targets ITCH's page", acdCalls[1],
-    "Titan Panel Addon Control|Ideal Talent Comparison Helper")
-_G.LibStub = nil
--- Reassignment is the user's own choice, Legacy tab included.
-T.ApplyMenuEntry(findEntry(T.MenuClickData("LeftButton"), function(e) return e.value == "legacy" end))
-eq("S18 left click reassigned", Store.GetSetting("titan").clicks.LeftButton, "legacy")
-eq("S18 reassigned click opens Legacy", T.HandleClick("LeftButton", nil), "legacy")
-T.ApplyMenuEntry(findEntry(T.MenuClickData("LeftButton"), function(e) return e.value == "window" end))
-eq("S18 left click restored", Store.GetSetting("titan").clicks.LeftButton, "window")
+-- Delegation: PrepareMenu builds title + sole ITCH entry +
+-- Titan's standard block through Titan's own helper kit.
+local menuCalls, legacyOpened = {}, false
+_G.TitanPanelRightClickMenu_AddTitle = function(title)
+    menuCalls[#menuCalls + 1] = "title:" .. title end
+_G.TitanPanelRightClickMenu_AddCommand = function(text, value, fn)
+    menuCalls[#menuCalls + 1] = "command:" .. text
+    if text == "Open the Legacy tab" and type(fn) == "function" then
+        fn()
+        legacyOpened = ITCH.UI.currentPage == "legacy"
+    end
+end
+_G.TitanPanelRightClickMenu_AddControlVars = function(id)
+    menuCalls[#menuCalls + 1] = "controlvars:" .. id end
+T.PrepareMenu()
+eq("S18 menu title is the full name", menuCalls[1],
+    "title:Ideal Talent Comparison Helper")
+eq("S18 menu sole ITCH entry", menuCalls[2], "command:Open the Legacy tab")
+eq("S18 menu delegates the standard block", menuCalls[3],
+    "controlvars:Ideal Talent Comparison Helper")
+eq("S18 menu carries nothing else of ITCH's", #menuCalls, 3)
+check("S18 Legacy entry opens the Legacy tab", legacyOpened)
 
--- No Titan at all: the Titan-only menu rows vanish and every Titan
--- route fails clean instead of erroring.
+-- OpenTitanMenu seats the prepare function in the live registry
+-- (TitanLDB builds it without one) and toggles Titan's menu.
+local toggled = nil
+_G.TitanPanelRightClickMenu_Toggle = function(frame) toggled = frame end
+local fakeBtn = { registry = {} }
+eq("S18 menu opens through Titan's toggle", T.OpenTitanMenu(fakeBtn), true)
+check("S18 toggle received the button frame", toggled == fakeBtn)
+check("S18 registry prepare seated",
+    fakeBtn.registry.menuTextFunction == T.PrepareMenu)
+eq("S18 menu fails clean with no frame", T.OpenTitanMenu(nil), false)
+_G.TitanPanelRightClickMenu_Toggle = nil
+eq("S18 menu fails clean without Titan", T.OpenTitanMenu(fakeBtn), false)
+_G.TitanPanelRightClickMenu_AddTitle = nil
+_G.TitanPanelRightClickMenu_AddCommand = nil
+_G.TitanPanelRightClickMenu_AddControlVars = nil
 _G.Titan_G = nil
-eq("S18 right side unknown without Titan", T.RightSide(), nil)
-check("S18 menu omits Titan-only rows without Titan",
-    findEntry(T.MenuData(), function(e) return e.run ~= nil end) == nil)
-eq("S18 Titan settings fail clean without Titan", T.OpenTitanSettings(), false)
 T.RefreshBar()
 eq("S18 feed still fine without Titan", feed.text, "Demonology 11/15/0")
 
@@ -1195,7 +1200,7 @@ end
 -- gold, TOP (0, -17); defensive fallback when the font fails.
 local title = U.titleLabel
 eq("S20 title text", title and title:GetText(),
-    "Ideal Talent Comparison Helper v1.0.25")
+    "Ideal Talent Comparison Helper v1.0.26")
 eq("S20 title font is CinzelBold", title and title.font and title.font.path,
     "Interface\\AddOns\\IdealTalentComparisonHelper\\CinzelBold.ttf")
 eq("S20 title font size 20", title and title.font and title.font.size, 20)
@@ -1216,10 +1221,11 @@ eq("S20 title falls back to GameFontNormalLarge",
     ITCH2.UI.titleLabel.fontObject, "GameFontNormalLarge")
 Harness.fontOK = true
 
--- Subtitle: exact line, GameFontNormalSmall, pale gold, under title.
+-- Subtitle slot: EMPTY since 1.0.26 (SOP §5 — title stands with
+-- name and version alone; the pitch line is deleted, the empty
+-- FontString kept so anchor geometry cannot shift).
 local sub = U.subtitleLabel
-eq("S20 subtitle text", sub and sub:GetText(),
-    "See what a build does — and what you'd gain or lose by changing it.")
+eq("S20 subtitle slot empty", sub and sub:GetText(), "")
 eq("S20 subtitle template", sub and sub.template, "GameFontNormalSmall")
 local scol = (sub and sub.textColor) or {}
 check("S20 subtitle colour pale gold",
@@ -1330,11 +1336,11 @@ contains("S20 popup title set", U.popupTitle and U.popupTitle:GetText(),
 U.ShowPage("about")
 local aboutText = U.aboutPage.box.text
 contains("S20 about heading gold", aboutText:GetText(),
-    "|cffffd200Ideal Talent Comparison Helper 1.0.25|r")
+    "|cffffd200Ideal Talent Comparison Helper 1.0.26|r")
 contains("S20 about section title gold", aboutText:GetText(),
     "|cffffd200Other Ideal addons:|r")
 contains("S20 about IRS name gold", aboutText:GetText(),
-    "|cffffd200Ideal Reminder System (IRS)|r — Lightweight buff")
+    "|cffffd200Ideal Reminder System (IRS)|r — Buff, weapon-enchant")
 contains("S20 about IDLE name gold", aboutText:GetText(),
     "|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing")
 -- The published set grew on 2026-12-20 (1.0.11): IMOB, IGOLD and
@@ -1343,7 +1349,7 @@ contains("S20 about IDLE name gold", aboutText:GetText(),
 contains("S20 about IMOB name gold", aboutText:GetText(),
     "|cffffd200Ideal Monster Observation Bank (IMOB)|r — Quietly learns the truth")
 contains("S20 about IGOLD name gold", aboutText:GetText(),
-    "|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Your gold, day by day")
+    "|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Goblin-grade accounting.")
 contains("S20 about IOPEN name gold", aboutText:GetText(),
     "|cffffd200Ideal One-Click Purveyor, Evaluator & Net (IOPEN)|r — Shows whether the profession items")
 check("S20 about family is published-only",
@@ -3989,7 +3995,7 @@ local WATCHED_GLYPH = { [0x2026] = true, [0x2022] = true }
 local sweepFiles = {
     "Core.lua", "Titan.lua", "Store.lua", "Log.lua", "Adapter.lua", "Model.lua", "EffectDB.lua",
     "EffectDB_Warlock.lua", "EffectDB_Legacy.lua", "Summary.lua",
-    "Guide.lua", "ImportExport.lua", "UI.lua", "Minimap.lua",
+    "Guide.lua", "ImportExport.lua", "UI.lua", "Minimap.lua", "FrameButtons.lua",
 }
 -- The payload's string literals, comments skipped: the sweep
 -- judges what a player can be shown, not what the code says
@@ -4740,7 +4746,7 @@ sbOnly.source = "sandbox"
 tpage.left:SetBuild(sbOnly)
 U.RefreshAll("talents")
 eq("S32 following-without-status sentence", tpage.guideText:GetText(),
-    "Following: S32 follow build — press Live on a panel to see your progress toward it.")
+    "Following: S32 follow build — your live build in the left panel shows your progress toward it.")
 noOldWord("S32 following-without-status carries no old word", tpage.guideText:GetText())
 -- Diverged: an empty build locked over a spent live build.
 resetTalents()
@@ -4820,7 +4826,7 @@ local SURVIVORS = {
 local sweepFiles = {
     "Core.lua", "Titan.lua", "Store.lua", "Log.lua", "Adapter.lua", "Model.lua", "EffectDB.lua",
     "EffectDB_Warlock.lua", "EffectDB_Legacy.lua", "Summary.lua",
-    "Guide.lua", "ImportExport.lua", "UI.lua", "Minimap.lua",
+    "Guide.lua", "ImportExport.lua", "UI.lua", "Minimap.lua", "FrameButtons.lua",
 }
 local offenders, survivorsFound = {}, 0
 for _, file in ipairs(sweepFiles) do
@@ -4914,11 +4920,12 @@ end)()
     check("S33 live-build fixture carries its Demonology first",
         demoFirst and liveBuild.order[18] == baneID)
 
-    -- The four real strings from the live test, as recorded:
-    -- the rank-carrying three still accept and agree; the Icy
-    -- Veins string's bench refusal stands unchanged (the parser
-    -- is untouched; the refusal is the modelled-gate artifact
-    -- the fixture rebuild's notes record).
+    -- The four real strings from the live test, as recorded.
+    -- 1.0.26 re-base (FIX-1026 item 9): under the game's REAL
+    -- conditions the Icy Veins string PARSES — its carried order
+    -- is legal under the real thresholds, matching Thaxtin's
+    -- live import. The old bench refusal was the modelled-gate
+    -- artifact, exactly as the finding recorded.
     local realWow = "https://www.wowhead.com/forever/talent-calc/warlock/vkndmh20502302000000000-2052033200000000000-0000000000000000_t0"
     local realMob = "https://mobalytics.gg/wow-forever/talent-calculator?t=20502302000000000-2052033200000000000-0000000000000000"
     local realItch = "!ITCH1!TWARLOCK;26:1:2,30:1:3,31:1:3,32:1:2,33:1:2,34:1:5,45:1:2,46:1:3,47:1:2,48:1:2,50:1:5;;Live~9f86"
@@ -4937,8 +4944,10 @@ end)()
     check("S33 real ITCH string agrees with Wowhead",
         itchBuild ~= nil and wowBuild ~= nil and buildsEqual(itchBuild, wowBuild), itchErr)
     local rivBuild, rivErr = IE.Parse(realIv, catalog)
-    check("S33 real Icy Veins bench refusal stands", rivBuild == nil, rivErr)
-    contains("S33 real Icy Veins refusal reason", rivErr, "breaks the tree's rules")
+    check("S33 real Icy Veins string parses under real conditions",
+        rivBuild ~= nil, rivErr)
+    check("S33 real Icy Veins agrees with Wowhead",
+        rivBuild ~= nil and wowBuild ~= nil and buildsEqual(rivBuild, wowBuild))
 
     -- The master row: for every build the suite can construct,
     -- the encoder's string parses back to the identical rank set.
@@ -4953,8 +4962,12 @@ end)()
     end
     local liveSnapshot = Model.Clone(liveBuild)
     local liveBack = ivRoundTrip("live-build fixture", liveBuild)
-    check("S33 live-build fixture: the fallback re-sequenced it",
-        liveBack ~= nil and not sameOrder(liveBack.order, liveBuild.order))
+    -- 1.0.26 re-base: the carried order replays legal under the
+    -- real thresholds (Improved Bane of Agony's row-3 condition
+    -- requires 0), so verify-then-carried emits it VERBATIM and
+    -- the fallback correctly never fires.
+    check("S33 live-build fixture: carried order emitted verbatim",
+        liveBack ~= nil and sameOrder(liveBack.order, liveBuild.order))
     check("S33 encoder leaves the build untouched",
         buildsEqual(liveBuild, liveSnapshot) and sameOrder(liveBuild.order, liveSnapshot.order))
     ivRoundTrip("S8 sandbox build", src)
@@ -4963,31 +4976,60 @@ end)()
     if mobBuild then ivRoundTrip("Mobalytics import product", mobBuild) end
     if itchBuild then ivRoundTrip("ITCH import product", itchBuild) end
 
-    -- The smallest legal set reaching a single deep talent:
-    -- Improved Bane of Agony behind its 10 Affliction gate
-    -- points, and nothing else.
+    -- A deep talent behind a REAL gate (1.0.26 re-base): Soul
+    -- Siphon (Affliction row 5) requires 6 points spent in
+    -- Affliction. Refused before, placeable once met.
     local deep = Model.NewBuild("Deep", "sandbox")
+    local siphonID = F.warlockByName["Soul Siphon"]
+    local earlyOK, earlyReason = Model.TryAddPoint(catalog, deep, siphonID)
+    check("S33 deep talent refused before its real gate", not earlyOK)
+    contains("S33 deep refusal names the real need", earlyReason,
+        "needs 6 points spent in Affliction")
     addN(deep, "Improved Corruption", 5)
     addN(deep, "Improved Life Tap", 2)
-    addN(deep, "Improved Drains", 3)
-    local deepOK, deepReason = Model.TryAddPoint(catalog, deep, baneID)
+    local deepOK, deepReason = Model.TryAddPoint(catalog, deep, siphonID)
     check("S33 deep talent placeable once its gate is met", deepOK, deepReason)
-    Model.TryAddPoint(catalog, deep, baneID)
+    Model.TryAddPoint(catalog, deep, siphonID)
     ivRoundTrip("single deep talent with its gate points", deep)
 
     -- A carried order scrambled into illegality over an
-    -- unchanged rank set: Bane of Agony moved to the front,
-    -- where the replay must refuse it and the encoder derive.
-    local scrambled = Model.Clone(liveBuild)
-    local rest = {}
-    for _, id in ipairs(liveBuild.order) do
-        if id ~= baneID then rest[#rest + 1] = id end
+    -- unchanged rank set (1.0.26 re-base): Wrack — Affliction
+    -- row 7, real gate 16, parent Siphon Life — moved to the
+    -- front of a build that legally holds it, where the replay
+    -- must refuse it and the encoder derive a legal sequence.
+    -- (The old Bane-of-Agony scramble is legal under the real
+    -- conditions and proves nothing now.)
+    local wrackBuild = Model.NewBuild("Wrack build", "sandbox")
+    local affIDs = {}
+    for _, nodeID in ipairs(catalog.nodeOrder) do
+        if catalog.nodes[nodeID].groupIndex == 1 then
+            affIDs[#affIDs + 1] = nodeID
+        end
     end
-    scrambled.order = { baneID, baneID }
+    local wProgress = true
+    while wProgress do
+        wProgress = false
+        for _, nodeID in ipairs(affIDs) do
+            if Model.GetRank(wrackBuild, nodeID) < catalog.nodes[nodeID].maxRanks then
+                if Model.TryAddPoint(catalog, wrackBuild, nodeID) then
+                    wProgress = true
+                end
+            end
+        end
+    end
+    local wrackID3 = F.warlockByName["Wrack"]
+    check("S33 wrack build holds the capstone",
+        Model.GetRank(wrackBuild, wrackID3) == 1)
+    local scrambled = Model.Clone(wrackBuild)
+    local rest = {}
+    for _, id in ipairs(wrackBuild.order) do
+        if id ~= wrackID3 then rest[#rest + 1] = id end
+    end
+    scrambled.order = { wrackID3 }
     for _, id in ipairs(rest) do scrambled.order[#scrambled.order + 1] = id end
     local scrBack = ivRoundTrip("scrambled carried order", scrambled)
     check("S33 scrambled order: the emitted sequence is legal at its head",
-        scrBack ~= nil and scrBack.order[1] ~= baneID)
+        scrBack ~= nil and scrBack.order[1] ~= wrackID3)
 
     -- A partial carried order — fewer placements than points —
     -- which the verify step must catch and derive past.
@@ -5006,9 +5048,13 @@ end)()
         IE.Encode("icyveins", catalog, src),
         "https://www.icy-veins.com/wow-forever/warlock-talent-calculator#tc-00111112222233hhjjjjjiii")
     if wowBuild then
-        eq("S33 pin: Wowhead import Icy Veins string unchanged",
+        -- 1.0.26 re-pin: the byte string moves because the
+        -- Wowhead import's carried order now replays legal under
+        -- the real thresholds and is emitted verbatim, where the
+        -- modelled gates forced DeriveOrder to re-sequence it.
+        eq("S33 pin: Wowhead import Icy Veins string (real-gate re-pin)",
             IE.Encode("icyveins", catalog, wowBuild),
-            "https://www.icy-veins.com/wow-forever/warlock-talent-calculator#tc-0245hjkmno0245hjkmno257jmn27j2j")
+            "https://www.icy-veins.com/wow-forever/warlock-talent-calculator#tc-02457hjkmno02457hjkmno25jmn2j2j")
     end
 
     -- The decline branches: an unplaceable rank set and the
@@ -5269,8 +5315,13 @@ eq("S34 §1f load window's note", U.popupNote:GetText(),
 pframe:Hide()
 Store.DeleteSave("talents", classKey, "S34 Follow")
 U.ShowPage("about")
-contains("S34 §1f about text follows in the new words",
-    U.aboutPage.box.text:GetText(), "follow a build as you level")
+-- 1.0.26 re-pin: About no longer describes the addon itself
+-- (SOP §9), so the follow-words row becomes the shape row —
+-- one-liner present, own-description absent.
+contains("S34 §1f about carries the one-liner",
+    U.aboutPage.box.text:GetText(), "Got Talent? We've got the answers!")
+check("S34 §1f about describes nothing of itself",
+    U.aboutPage.box.text:GetText():find("follow a build as you level", 1, true) == nil)
 check("S34 §1f about text carries no old wording",
     not U.aboutPage.box.text:GetText():find("lock a build", 1, true))
 U.ShowPage("talents")
@@ -5341,7 +5392,7 @@ end
 local sweepFiles = {
     "Core.lua", "Titan.lua", "Store.lua", "Log.lua", "Adapter.lua", "Model.lua", "EffectDB.lua",
     "EffectDB_Warlock.lua", "EffectDB_Legacy.lua", "Summary.lua",
-    "Guide.lua", "ImportExport.lua", "UI.lua", "Minimap.lua",
+    "Guide.lua", "ImportExport.lua", "UI.lua", "Minimap.lua", "FrameButtons.lua",
 }
 local offenders, survivorsFound = {}, 0
 for _, file in ipairs(sweepFiles) do
@@ -5463,22 +5514,22 @@ eq("S34 §1h exactly one tile wears the marker", markedCount, 1)
 check("S34 §1h a marked tile stands", marked ~= nil)
 if marked then
     local hl = marked.highlight
-    eq("S34 §1h marker atlas is the game's own glow",
-        hl.atlasName, "talents-node-square-greenglow")
-    eq("S34 §1h marker wears the ADD blend", hl.blendMode, "ADD")
+    eq("S34 §1h marker atlas is the search badge's (1.0.26 re-pin: the glow atlas does not exist on this client)",
+        hl.atlasName, "talents-search-match")
+    eq("S34 §1h marker pulse wears the ADD blend",
+        marked.highlightPulseTex and marked.highlightPulseTex.blendMode, "ADD")
     check("S34 §1h marker is no stretched file texture",
         hl.texturePath == nil)
     check("S34 §1h marker does not blanket the tile",
         hl.allPoints ~= true)
-    local hr, tr2 = hl:GetRect(), marked:GetRect()
-    eq("S34 §1h marker centre is the tile's centre (x)",
-        (hr.left + hr.right) / 2, (tr2.left + tr2.right) / 2)
-    eq("S34 §1h marker centre is the tile's centre (y)",
-        (hr.top + hr.bottom) / 2, (tr2.top + tr2.bottom) / 2)
-    check("S34 §1h halo stands proud of the tile",
-        hl:GetWidth() > marked:GetWidth()
-        and math.abs(hl:GetWidth() - marked:GetWidth() * 62 / 36) < 1,
-        "halo " .. hl:GetWidth() .. " over tile " .. marked:GetWidth())
+    -- Corner badge (1.0.26): centre on the tile's TOP-LEFT
+    -- corner — opposite the search badge's top-right, so the
+    -- two marks read as two when both show.
+    local hp = (hl.points and hl.points[1]) or {}
+    check("S34 §1h marker seats on the tile's top-left corner",
+        hp.point == "CENTER" and hp.rel == marked
+        and hp.relPoint == "TOPLEFT" and hp.x == 0 and hp.y == 0)
+    eq("S34 §1h marker badge size", hl:GetWidth(), 28)
     check("S34 §1h marker draws under the rank text",
         (hl.drawSubLevel or 0) < (marked.rankText.drawSubLevel or 0),
         "marker " .. tostring(hl.drawSubLevel)
@@ -5490,11 +5541,11 @@ if marked then
         eq("S34 §1h the pulse repeats", pulse.looping, "REPEAT")
         eq("S34 §1h the pulse has its two fades", #pulse.animations, 2)
         local a1, a2 = pulse.animations[1], pulse.animations[2]
-        check("S34 §1h the pulse is the SelectableGlow register",
+        check("S34 §1h the pulse is the search badge's register",
             a1 ~= nil and a2 ~= nil
-            and a1.fromAlpha == 0 and a1.toAlpha == 0.15
+            and a1.fromAlpha == 0 and a1.toAlpha == 0.5
             and a1.duration == 1 and a1.order == 1
-            and a2.fromAlpha == 0.15 and a2.toAlpha == 0
+            and a2.fromAlpha == 0.5 and a2.toAlpha == 0
             and a2.duration == 1 and a2.order == 2)
     end
 end
@@ -5511,9 +5562,8 @@ local anyLegacyTile
 for _, tile in pairs(lpage.left.tiles) do anyLegacyTile = tile break end
 check("S34 §1h legacy tiles are built through the same construction",
     anyLegacyTile ~= nil
-    and anyLegacyTile.highlight.atlasName
-        == "talents-node-square-greenglow"
-    and anyLegacyTile.highlight.blendMode == "ADD")
+    and anyLegacyTile.highlight.atlasName == "talents-search-match"
+    and anyLegacyTile.highlightPulseTex.blendMode == "ADD")
 
 -- ---------- §1i: the panel button stacks ----------
 local stacks = {
@@ -5647,6 +5697,255 @@ check("S34 §1j the line stands in the unlocked state",
 end)()
 
 -- ===========================================================================
+
+-- ===========================================================================
+-- S35 — 1.0.26: the FIX-1026 fix round (HQ cleared; rulings applied
+-- exactly). One block per item, relations over copied constants.
+-- ===========================================================================
+;(function()
+local U = ITCH.UI
+local T = ITCH.Titan
+local tpage = U.pages.talents
+local lpage = U.pages.legacy
+
+-- Item 1: slider group clear of the tick label, both tabs.
+for _, pg in ipairs({ tpage, lpage }) do
+    check("S35 item1 " .. pg.kind .. " tick label carries its width",
+        pg.minimapTickLabel:GetWidth() > 0)
+end
+local tickRect = tpage.minimapTickLabel:GetRect()
+local capRect = tpage.levelCaption:GetRect()
+check("S35 item1 caption clear of tick label",
+    capRect.left >= tickRect.right,
+    "caption left " .. capRect.left .. " vs label right " .. tickRect.right)
+check("S35 item1 slider group follows the caption",
+    tpage.levelMinus:GetRect().left >= capRect.right
+    and tpage.levelSlider:GetRect().left >= tpage.levelMinus:GetRect().right
+    and tpage.levelPlus:GetRect().left >= tpage.levelSlider:GetRect().right)
+check("S35 item1 legacy page has no level slider", lpage.levelCaption == nil)
+
+-- Item 2: marker and search badge on opposite corners.
+local anyTile
+for _, tile in pairs(tpage.left.tiles) do anyTile = tile break end
+check("S35 item2 marker/search corners differ",
+    anyTile ~= nil
+    and anyTile.highlight.points[1].relPoint == "TOPLEFT"
+    and anyTile.searchBadge.points[1].relPoint == "TOPRIGHT"
+    and anyTile.highlight.atlasName == anyTile.searchBadge.atlasName)
+
+-- Item 3 + 10: dead-surface sweep over payload literals and the
+-- .toc (comments skipped by the same scanner shape as S31).
+local payloadFiles = {
+    "Core.lua", "Titan.lua", "Store.lua", "Log.lua", "Adapter.lua",
+    "Model.lua", "EffectDB.lua", "EffectDB_Warlock.lua",
+    "EffectDB_Legacy.lua", "Summary.lua", "Guide.lua",
+    "ImportExport.lua", "UI.lua", "Minimap.lua", "FrameButtons.lua",
+}
+local deadStrings = {
+    "press Live", "greenglow", "Author: Thaxtin",
+    "See what a build does — and what you'd gain or lose by changing it.",
+    "See what a talent or Legacy build actually does",
+    "Click: open the addon window.", "Drag: move this button",
+    "ITCH Titan settings", "Titan Panel settings (ITCH's page)",
+    "Left click does", "Right click does", "Middle click does",
+    "Questions or bugs: leave a comment",
+    "Lightweight buff, weapon-enchant",
+    "Your gold, day by day",
+}
+local deadFound = {}
+for _, file in ipairs(payloadFiles) do
+    local fh = io.open(file, "rb")
+    local text = fh and fh:read("a") or ""
+    if fh then fh:close() end
+    -- strip comment lines (the sweep judges player-facing text)
+    local code = {}
+    for line in (text .. "\n"):gmatch("(.-)\n") do
+        if not line:match("^%s*%-%-") then code[#code + 1] = line end
+    end
+    local joined = table.concat(code, "\n")
+    for _, dead in ipairs(deadStrings) do
+        if joined:find(dead, 1, true) then
+            deadFound[#deadFound + 1] = file .. ": " .. dead
+        end
+    end
+end
+check("S35 item3 no dead surface reappears", #deadFound == 0,
+    table.concat(deadFound, "; "))
+local tocFh = io.open("IdealTalentComparisonHelper.toc", "r")
+local tocText = tocFh and tocFh:read("a") or ""
+if tocFh then tocFh:close() end
+contains("S35 item10 toc Notes carries the hook verbatim", tocText,
+    "## Notes: Got Talent? We've got the answers!")
+contains("S35 item10 toc version", tocText, "## Version: 1.0.26")
+check("S35 item10 no DefaultState, no T marker",
+    tocText:find("DefaultState", 1, true) == nil
+    and tocText:find("1.0.26-T", 1, true) == nil)
+
+-- Item 5: one skeleton, mirrored information block, exact lines.
+local titanLines = T.TooltipLines({ "Left click: toggle panel", "Right click: Options" })
+local minimapLines = T.TooltipLines({ "Left click: toggle panel", "Left click and hold: drag" })
+eq("S35 item5 header acronym + version", titanLines[1], "ITCH 1.0.26")
+eq("S35 item5 titan click lines exact",
+    titanLines[#titanLines - 1] .. "|" .. titanLines[#titanLines],
+    "Left click: toggle panel|Right click: Options")
+eq("S35 item5 minimap click lines exact",
+    minimapLines[#minimapLines - 1] .. "|" .. minimapLines[#minimapLines],
+    "Left click: toggle panel|Left click and hold: drag")
+local function infoBlock(lines)
+    local out = {}
+    for i = 2, #lines - 2 do out[#out + 1] = lines[i] end
+    return table.concat(out, "\n")
+end
+eq("S35 item5 information block mirrored", infoBlock(titanLines), infoBlock(minimapLines))
+check("S35 item5 information block is live",
+    infoBlock(titanLines):find("Demonology 11/15/0", 1, true) ~= nil
+    and infoBlock(titanLines):find("Legacy: Adventure 0/3/0", 1, true) ~= nil)
+-- As built: minimap button hover and broker tooltip.
+ITCH.Minimap.Create()
+GameTooltip.lines = {}
+_G.ITCHMinimapButton:FireScript("OnEnter")
+eq("S35 item5 minimap tooltip as built",
+    table.concat(GameTooltip.lines, "|"), table.concat(minimapLines, "|"))
+local feed = T.GetFeedObject()
+local brokerTip = { lines = {} }
+function brokerTip:AddLine(text) self.lines[#self.lines + 1] = text end
+feed.OnTooltipShow(brokerTip)
+eq("S35 item5 titan tooltip as built",
+    table.concat(brokerTip.lines, "|"), table.concat(titanLines, "|"))
+
+-- Item 6: ITCH.Print called only from the slash handler.
+local printCallers = 0
+for _, file in ipairs(payloadFiles) do
+    local fh = io.open(file, "rb")
+    local text = fh and fh:read("a") or ""
+    if fh then fh:close() end
+    for line in (text .. "\n"):gmatch("(.-)\n") do
+        if not line:match("^%s*%-%-")
+            and line:find("ITCH.Print(", 1, true)
+            and not line:find("function ITCH.Print", 1, true) then
+            printCallers = printCallers + 1
+        end
+    end
+end
+eq("S35 item6 Print has exactly the slash caller", printCallers, 1)
+Harness.chatLog = {}
+SlashCmdList["ITCH"]("nonsense")
+eq("S35 item6 slash usage still answers", #Harness.chatLog, 1)
+contains("S35 item6 slash usage text",
+    Harness.chatLog[1] and Harness.chatLog[1].msg, "Usage: /itch")
+
+-- Item 7: About exact line set, one-liner under the heading.
+U.ShowPage("about")
+local expectedAbout = {
+    "|cffffd200Ideal Talent Comparison Helper 1.0.26|r",
+    "Got Talent? We've got the answers!",
+    "Thaxtin, author of the Ideal addons",
+    "",
+    "Open with /itch, the minimap button, or the Titan Panel readout.",
+    "",
+    "MIT License — Copyright (c) 2026 Thaxtin",
+    "",
+    "|cffffd200Other Ideal addons:|r",
+    "https://www.curseforge.com/members/IdealThaxtin",
+    "|cffffd200Ideal Reminder System (IRS)|r — Buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type.",
+    "|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing at a glance: the level you can pick up ALL of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).",
+    "|cffffd200Ideal Monster Observation Bank (IMOB)|r — Quietly learns the truth about WoW Forever mobs — what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips.",
+    "|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Goblin-grade accounting. Today's net, yesterday, this week and this month, every character's balance and the all-characters total.",
+    "|cffffd200Ideal One-Click Purveyor, Evaluator & Net (IOPEN)|r — Shows whether the profession items in your bags are worth more disenchanted or sold — labelled prices on every bag tooltip, and one click to process them.",
+    "",
+    "What changed in each build: see the What's New tab.",
+}
+eq("S35 item7 about line count", #(U.aboutLines or {}), #expectedAbout)
+local aboutExact = true
+for i, line in ipairs(expectedAbout) do
+    if (U.aboutLines or {})[i] ~= line then aboutExact = false end
+end
+check("S35 item7 about lines verbatim, in order", aboutExact)
+U.ShowPage("talents")
+
+-- Item 9: real gates in substance, currency-matched.
+local wrack = catalog.nodes[F.warlockByName["Wrack"]]
+check("S35 item9 Wrack gate is the real 16",
+    wrack.gates[1] ~= nil and wrack.gates[1].required == 16
+    and wrack.gates[1].currencyID == 3820)
+local incin = catalog.nodes[F.warlockByName["Incinerate"]]
+check("S35 item9 Destruction capstone gate is the real 30",
+    incin.gates[1] ~= nil and incin.gates[1].required == 30)
+local felDom = catalog.nodes[F.warlockByName["Fel Domination"]]
+eq("S35 item9 zero-requirement condition is no gate", #felDom.gates, 0)
+local impTap = catalog.nodes[F.warlockByName["Improved Life Tap"]]
+eq("S35 item9 row-1 node carries no gate", #impTap.gates, 0)
+check("S35 item9 tree currency recorded for the match",
+    catalog.gateCurrencies ~= nil and catalog.gateCurrencies[3820] == true)
+local allMatched = true
+for _, node in pairs(catalog.nodes) do
+    for _, g in ipairs(node.gates) do
+        if g.currencyID ~= 3820 then allMatched = false end
+    end
+end
+check("S35 item9 every surviving gate currency-matched", allMatched)
+
+-- Items 11-12: frame buttons, guarded, tree-page parented.
+local FB = ITCH.FrameButtons
+check("S35 item11 attach with no Blizzard frames is silent",
+    pcall(FB.TryAttach) and FB.GetButtons().talents == nil)
+local fakeTalents = CreateFrame("Frame", nil, UIParent)
+local fakeTree = CreateFrame("Frame", nil, UIParent)
+_G.PlayerSpellsFrame = { TalentsFrame = fakeTalents }
+_G.LegacySystemFrame = { TreePage = fakeTree }
+FB.TryAttach()
+local tb, lb = FB.GetButtons().talents, FB.GetButtons().legacy
+check("S35 item11 talent button parented to TalentsFrame",
+    tb ~= nil and tb:GetParent() == fakeTalents)
+check("S35 item12 legacy button parented to TreePage",
+    lb ~= nil and lb:GetParent() == fakeTree)
+eq("S35 item11 button label is ITCH", tb and tb:GetText(), "ITCH")
+eq("S35 item11 button wears Blizzard's template",
+    tb and tb.template, "UIPanelButtonTemplate")
+FB.TryAttach()
+check("S35 item11 attach never duplicates", FB.GetButtons().talents == tb)
+GameTooltip.lines = {}
+tb:FireScript("OnEnter")
+eq("S35 item11 tooltip carries the full name",
+    GameTooltip.lines and GameTooltip.lines[1],
+    "Ideal Talent Comparison Helper")
+contains("S35 item11 tooltip click line",
+    GameTooltip.lines and GameTooltip.lines[2], "talent tab")
+tb:FireScript("OnClick")
+eq("S35 item11 click opens the talent tab", U.currentPage, "talents")
+lb:FireScript("OnClick")
+eq("S35 item12 click opens the Legacy tab", U.currentPage, "legacy")
+_G.PlayerSpellsFrame = nil
+_G.LegacySystemFrame = nil
+U.ShowPage("talents")
+
+-- Item 13: resizable summary pane.
+eq("S35 item13 default side width", U.BandSideWidth(), 554)
+eq("S35 item13 widen clamps at the mid floor", U.ApplyBandWidth(900, false), 584)
+eq("S35 item13 mid floor holds", U.BAND_COLS.mid.w, 140)
+eq("S35 item13 DeltaBudget follows mid", ITCH.Summary.DeltaBudget, 20)
+eq("S35 item13 narrow clamps at the side floor", U.ApplyBandWidth(100, false), 380)
+check("S35 item13 sides stay equal",
+    U.BAND_COLS.left.w == U.BAND_COLS.right.w
+    and U.BAND_COLS.left.w * 2 + U.BAND_COLS.mid.w + 16 == 1324)
+U.ApplyBandWidth(500, true)
+eq("S35 item13 width persists through Store",
+    Store.GetSetting("bandSideWidth"), 500)
+U.RefreshBand("talents")
+local row1 = tpage.bandRows[1]
+check("S35 item13 row cells follow the width",
+    row1 ~= nil and row1.leftText:GetWidth() == 500
+    and row1.rightText:GetWidth() == 500
+    and row1.midText:GetWidth() == U.BAND_COLS.mid.w)
+check("S35 item13 handles stand on both pages",
+    tpage.bandHandles ~= nil and #tpage.bandHandles == 2
+    and lpage.bandHandles ~= nil and #lpage.bandHandles == 2)
+U.ApplyBandWidth(554, true)
+U.RefreshBand("talents")
+U.RefreshBand("legacy")
+eq("S35 item13 restored to standing geometry", U.BAND_COLS.mid.w, 200)
+end)()
+
 print(string.format("\nITCH suite: %d passed, %d failed", passed, failed))
 for _, f in ipairs(failures) do print("  FAIL: " .. f) end
 os.exit(failed > 0 and 1 or 0)

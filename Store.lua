@@ -22,6 +22,11 @@ local DEFAULTS = {
     settings = {
         showMinimapButton = true,
         minimapAngle = 135,
+        -- Summary band side-cell width (1.0.26, FIX-1026 item
+        -- 13): dragged wider/narrower, remembered; default is
+        -- the standing geometry. FillMerge fills it into older
+        -- saves untouched.
+        bandSideWidth = 554,
         -- Titan Panel feed (Titan.lua, 1.0.7): what ITCH's bar
         -- button shows and what its clicks do. Titan's own
         -- per-plugin toggles (show/hide, icon, label text, right
@@ -32,6 +37,9 @@ local DEFAULTS = {
             content = "talents", -- talents | legacy | both
             show = "both",       -- both | icon | text
             spec = "specsplit",  -- specsplit | spec | numbers | neither
+            -- clicks: retired 1.0.26 (fixed click map, SOP §17).
+            -- The table stays in the save untouched and unread;
+            -- content/show/spec are frozen at stored values.
             clicks = {
                 LeftButton = "window",
                 RightButton = "menu",

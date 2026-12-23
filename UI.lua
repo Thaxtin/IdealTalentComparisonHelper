@@ -1010,55 +1010,52 @@ function Panel:RenderTree()
         rankText:SetWidth(tileSize)
         rankText:SetJustifyH("CENTER")
         -- The rank text rides OVERLAY 2 (1.0.25, FIX-1025 §1h):
-        -- the template's arrangement, its SpendText above the
-        -- glow's base, so the next-point glow's pulse never
-        -- washes the rank at the tile's foot.
+        -- above the next-point marker's pulse, so the pulse
+        -- never washes the rank at the tile's foot.
         rankText:SetDrawLayer("OVERLAY", 2)
         tile.rankText = rankText
-        -- The guide's next-point marker (1.0.25, FIX-1025 §1h —
-        -- Thaxtin's live catch on 1.0.24: the old marker, the
-        -- action-button border art stretched over the whole
-        -- tile, wore as "a block instead of highlighting": its
-        -- centre blacked out the very icon it pointed at). The
-        -- marker is now the game's own glow for exactly this
-        -- meaning — the ClassTalents SelectableGlow: the atlas
-        -- talents-node-square-greenglow, ADD blend (bright at
-        -- its rim, dark at its centre, so over the icon it adds
-        -- next to nothing and the picture renders through),
-        -- centred on the tile and sized by the shared
-        -- template's proportion against its icon (62 over a
-        -- 36px icon), so the halo stands proud of the 40px tile
-        -- on every side. Its pulse is the SelectableGlow's own
-        -- register — a slow fade at a low cap (0.15), not the
-        -- shared template's full flash — built in code as the
-        -- search pulse is, playing while the marker is shown.
-        -- Drawn at OVERLAY 0, under the rank text's 2. That an
-        -- addon texture can SetAtlas this atlas on this client
-        -- is a NAMED LIVE-CHECK item (the brief's §3, first on
-        -- its list), as the search badge's was in 1.0.21.
+        -- The guide's next-point marker (1.0.26, FIX-1026 item
+        -- 2). The 1.0.25 marker wore an atlas that does not exist
+        -- on the Forever client and rendered as nothing —
+        -- Thaxtin live: "shadowbolt is showing nothing". It is
+        -- rebuilt on the search badge's construction below, the
+        -- one live-proven since 1.0.21: the game's own
+        -- talents-search-match atlas, a dedicated texture plus an
+        -- ADD-blend pulse texture driven by a repeating
+        -- AnimationGroup (alpha 0 -> 0.5 -> 0, one second each
+        -- way). Placement is the tile's TOP-LEFT corner — the
+        -- search badge holds top-right, so when both show on one
+        -- tile they read as two marks, never one (the brief's
+        -- distinguishability rule; corner is the stated choice).
+        -- Rank text stays OVERLAY 2, above the marker.
         local hl = tile:CreateTexture(nil, "OVERLAY")
-        hl:SetAtlas("talents-node-square-greenglow")
-        hl:SetBlendMode("ADD")
-        local glowSize = math.floor(tileSize * 62 / 36 + 0.5)
-        hl:SetSize(glowSize, glowSize)
-        hl:SetPoint("CENTER", tile, "CENTER", 0, 0)
+        hl:SetAtlas("talents-search-match")
+        hl:SetSize(28, 28)
+        hl:SetPoint("CENTER", tile, "TOPLEFT", 0, 0)
         hl:SetDrawLayer("OVERLAY", 0)
         hl:Hide()
         tile.highlight = hl
-        local hlPulse = hl:CreateAnimationGroup()
+        local hlPulseTex = tile:CreateTexture(nil, "OVERLAY")
+        hlPulseTex:SetAtlas("talents-search-match")
+        hlPulseTex:SetBlendMode("ADD")
+        hlPulseTex:SetSize(28, 28)
+        hlPulseTex:SetPoint("CENTER", tile, "TOPLEFT", 0, 0)
+        hlPulseTex:SetDrawLayer("OVERLAY", 0)
+        hlPulseTex:SetAlpha(0)
+        hlPulseTex:Hide()
+        tile.highlightPulseTex = hlPulseTex
+        local hlPulse = hlPulseTex:CreateAnimationGroup()
         hlPulse:SetLooping("REPEAT")
         local hlUp = hlPulse:CreateAnimation("Alpha")
         hlUp:SetOrder(1)
         hlUp:SetFromAlpha(0)
-        hlUp:SetToAlpha(0.15)
+        hlUp:SetToAlpha(0.5)
         hlUp:SetDuration(1)
-        hlUp:SetSmoothing("OUT")
         local hlDown = hlPulse:CreateAnimation("Alpha")
         hlDown:SetOrder(2)
-        hlDown:SetFromAlpha(0.15)
+        hlDown:SetFromAlpha(0.5)
         hlDown:SetToAlpha(0)
         hlDown:SetDuration(1)
-        hlDown:SetSmoothing("IN")
         tile.highlightPulse = hlPulse
         -- The search badge (1.0.21 — SEARCH-PRESENTATION-STUDY:
         -- Thaxtin, from his screenshots of the game's own
@@ -1122,6 +1119,7 @@ function Panel:RenderTree()
         end
         if nextNode == nodeID then
             hl:Show()
+            tile.highlightPulseTex:Show()
             tile.highlightPulse:Play()
         end
     end
@@ -1795,7 +1793,7 @@ function UI.RefreshGuideBar(kind)
     local desc = (Store.GetGuide(kind) or {}).sourceDesc or "a build"
     if not st then
         page.guideText:SetText("Following: " .. desc ..
-            " — press Live on a panel to see your progress toward it.")
+            " — your live build in the left panel shows your progress toward it.")
         return
     end
     if st.divergence then
@@ -1890,6 +1888,49 @@ UI.BAND_COLS = BAND_COLS
 -- never heard of BAND_COLS — UI owns the width and hands
 -- Summary the number (FIX-1020 §1b).
 Summary.DeltaBudget = math.floor(BAND_COLS.mid.w / 7)
+-- Resizable summary pane (1.0.26, FIX-1026 item 13, settled
+-- 2026-12-22): the side summary cells trade width with the
+-- middle GAIN/LOSS column inside the band's fixed span (child
+-- x 10..1334, 8px gutters: side*2 + mid + 16 = 1324). Left and
+-- right stay EQUAL — rows align line for line by construction
+-- and unequal sides would break the band's reading. Default is
+-- the standing geometry (side 554, mid 200); the width persists
+-- in SavedVariables (Store key bandSideWidth, FillMerge-safe)
+-- and both tabs share the one width. Clamps are this build's
+-- sane defaults — side floor 380, mid floor 140 (side ceiling
+-- 584) — and the placement mock carries them for Thaxtin's
+-- pick; they move by changing these two numbers, nothing else.
+local BAND_SIDE_MIN, BAND_MID_MIN = 380, 140
+local BAND_SPAN = 1324 -- 10..1334 inside the scroll child
+function UI.ApplyBandWidth(sideW, persist)
+    sideW = math.floor(tonumber(sideW) or 554)
+    local sideMax = math.floor((BAND_SPAN - 16 - BAND_MID_MIN) / 2)
+    if sideW < BAND_SIDE_MIN then sideW = BAND_SIDE_MIN end
+    if sideW > sideMax then sideW = sideMax end
+    local midW = BAND_SPAN - 16 - sideW * 2
+    BAND_COLS.left = { x = 10, w = sideW }
+    BAND_COLS.mid = { x = 10 + sideW + 8, w = midW }
+    BAND_COLS.right = { x = 10 + sideW + 8 + midW + 8, w = sideW }
+    Summary.DeltaBudget = math.floor(midW / 7)
+    if persist then Store.SetSetting("bandSideWidth", sideW) end
+    -- Re-seat what is already built: the GAIN/LOSS heading over
+    -- its column and the drag handles on the column boundaries,
+    -- on both pages. Row cells re-seat in RefreshBand.
+    for _, kind in ipairs({ "talents", "legacy" }) do
+        local page = UI.pages and UI.pages[kind]
+        if page and page.bandMidTitle then
+            page.bandMidTitle:ClearAllPoints()
+            page.bandMidTitle:SetPoint("TOPLEFT", page.frame, "TOPLEFT",
+                10 + BAND_COLS.mid.x, -(BANDHEAD_Y + (UI.guideGrowth or 0)))
+            page.bandMidTitle:SetWidth(BAND_COLS.mid.w)
+        end
+        if page and page.bandHandles then
+            for _, h in ipairs(page.bandHandles) do h:Seat() end
+        end
+    end
+    return sideW
+end
+function UI.BandSideWidth() return BAND_COLS.left.w end
 local BAND_CONTENT_W = PAGE_W - 20
 local DELTA_COLOURS = { gain = DELTA_GAIN, loss = DELTA_LOSS, change = DELTA_CHANGE }
 
@@ -1979,6 +2020,16 @@ function UI.RefreshBand(kind)
             rf.midText = cell(BAND_COLS.mid, "CENTER", false)
             rf.rightText = cell(BAND_COLS.right, "LEFT", true)
             page.bandRows[i] = rf
+        end
+        -- Cell geometry re-seats from BAND_COLS on every refresh
+        -- (1.0.26 item 13): rows built under an older width
+        -- follow a drag without a rebuild.
+        for _, pair in ipairs({
+            { rf.leftText, BAND_COLS.left }, { rf.midText, BAND_COLS.mid },
+            { rf.rightText, BAND_COLS.right } }) do
+            pair[1]:ClearAllPoints()
+            pair[1]:SetPoint("TOPLEFT", rf.frame, "TOPLEFT", pair[2].x, 0)
+            pair[1]:SetWidth(pair[2].w)
         end
         rf.frame:ClearAllPoints()
         rf.frame:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
@@ -2077,6 +2128,9 @@ function UI.SetBandExpanded(page, on)
     -- expanded band rising over the footer's tick) cannot
     -- recur, the tick having left the footer reserve whole.
     page.bandBox.h = scroll:GetHeight()
+    if page.bandHandles then
+        for _, h in ipairs(page.bandHandles) do h:Seat() end
+    end
     UI.RefreshBand(page.kind)
 end
 
@@ -2452,23 +2506,40 @@ local function BuildGuideBar(page, kind, withLevel)
         "GameFontNormalSmall")
     tickLabel:ClearAllPoints()
     tickLabel:SetPoint("TOPLEFT", tick, "TOPRIGHT", 2, -4)
+    -- The label carries its rendered width (1.0.26, FIX-1026
+    -- item 1) so its right edge is a real relation the level
+    -- slider group can anchor off — the overprint fix below.
+    tickLabel:SetWidth(tickLabel:GetStringWidth())
     page.minimapTickLabel = tickLabel
 
     if withLevel then
         -- The level slider group: built once, shown only while a
         -- guide is locked (RefreshGuideBar drives the group).
+        -- 1.0.26 (FIX-1026 item 1, Thaxtin's live catch "cant
+        -- read tick lol"): the group anchors off the tick
+        -- label's RIGHT EDGE, relation read off the built
+        -- widgets, never a copied coordinate — the fixed-x seats
+        -- it replaces (caption 184, minus 324, slider 348, plus
+        -- 512, value 536) printed straight over the label in
+        -- FOLLOWING state. Internal spacing is the group's own.
         local widgets = {}
-        local lbl = MakeLabel(bar, "See this build at level:", 184, -42, "GameFontNormalSmall")
+        local lbl = MakeLabel(bar, "See this build at level:", 0, 0, "GameFontNormalSmall")
+        lbl:ClearAllPoints()
+        lbl:SetPoint("TOPLEFT", tickLabel, "TOPRIGHT", 12, -1)
+        lbl:SetWidth(lbl:GetStringWidth())
+        page.levelCaption = lbl
         widgets[#widgets + 1] = lbl
-        page.levelMinus = MakeButton(bar, "-", 20, 324, -38, function()
+        page.levelMinus = MakeButton(bar, "-", 20, 0, 0, function()
             local lvl = math.max(1, Guide.GetLevel(kind, ITCH.Adapter.PlayerLevel()) - 1)
             Guide.SetLevel(kind, lvl)
             UI.RefreshAll(kind)
         end)
+        page.levelMinus:ClearAllPoints()
+        page.levelMinus:SetPoint("TOPLEFT", lbl, "TOPRIGHT", 8, 4)
         widgets[#widgets + 1] = page.levelMinus
         local slider = CreateFrame("Slider", nil, bar, "OptionsSliderTemplate")
         slider:SetSize(160, 16)
-        slider:SetPoint("TOPLEFT", bar, "TOPLEFT", 348, -40)
+        slider:SetPoint("TOPLEFT", page.levelMinus, "TOPRIGHT", 4, -2)
         slider:SetMinMaxValues(1, 60)
         slider:SetValueStep(1)
         slider:SetValue(ITCH.Adapter.PlayerLevel())
@@ -2481,13 +2552,17 @@ local function BuildGuideBar(page, kind, withLevel)
         end)
         page.levelSlider = slider
         widgets[#widgets + 1] = slider
-        page.levelPlus = MakeButton(bar, "+", 20, 512, -38, function()
+        page.levelPlus = MakeButton(bar, "+", 20, 0, 0, function()
             local lvl = math.min(60, Guide.GetLevel(kind, ITCH.Adapter.PlayerLevel()) + 1)
             Guide.SetLevel(kind, lvl)
             UI.RefreshAll(kind)
         end)
+        page.levelPlus:ClearAllPoints()
+        page.levelPlus:SetPoint("TOPLEFT", slider, "TOPRIGHT", 4, 2)
         widgets[#widgets + 1] = page.levelPlus
-        page.levelValue = MakeLabel(bar, tostring(ITCH.Adapter.PlayerLevel()), 536, -42)
+        page.levelValue = MakeLabel(bar, tostring(ITCH.Adapter.PlayerLevel()), 0, 0)
+        page.levelValue:ClearAllPoints()
+        page.levelValue:SetPoint("TOPLEFT", page.levelPlus, "TOPRIGHT", 4, -4)
         widgets[#widgets + 1] = page.levelValue
         page.levelWidgets = widgets
         for _, w in ipairs(widgets) do w:Hide() end
@@ -2633,6 +2708,67 @@ local function BuildPanelPage(kind, withLevel)
     page.bandBox = { scroll = scroll, content = content, w = PAGE_W - 20, h = bandH }
     page.bandRows = {}
     UpdateScrollBar(page.bandBox)
+    -- Band drag handles (1.0.26 item 13): one on each column
+    -- boundary, either drags the one shared width (the right
+    -- handle mirrored — dragging it right narrows the sides).
+    -- The handle is a plain mouse frame with a hairline of the
+    -- family's gold showing on hover; it is not a button and
+    -- carries no label. Seat is this build's sane default —
+    -- the boundary gutter, band height — for the mock pick.
+    page.bandHandles = {}
+    for _, side in ipairs({ "left", "right" }) do
+        local h = CreateFrame("Frame", nil, pageFrame)
+        h:SetSize(8, bandH)
+        h:EnableMouse(true)
+        local line = h:CreateTexture(nil, "OVERLAY")
+        line:SetPoint("TOP", h, "TOP", 0, 0)
+        line:SetPoint("BOTTOM", h, "BOTTOM", 0, 0)
+        line:SetWidth(2)
+        line:SetColorTexture(1, 0.82, 0.35, 0.55)
+        line:Hide()
+        h._line = line
+        h._side = side
+        function h:Seat()
+            local x
+            if self._side == "left" then
+                x = 10 + BAND_COLS.left.x + BAND_COLS.left.w
+            else
+                x = 10 + BAND_COLS.right.x - 8
+            end
+            self:ClearAllPoints()
+            self:SetPoint("TOPLEFT", pageFrame, "TOPLEFT", x,
+                -(BAND_Y + growth))
+            if page.bandBox then self:SetHeight(page.bandBox.h) end
+        end
+        h:SetScript("OnEnter", function(self) self._line:Show() end)
+        h:SetScript("OnLeave", function(self)
+            if not self._dragging then self._line:Hide() end
+        end)
+        h:SetScript("OnMouseDown", function(self)
+            self._dragging = true
+            self._line:Show()
+            local cx = GetCursorPosition()
+            self._startX = cx / self:GetEffectiveScale()
+            self._startW = BAND_COLS.left.w
+            self:SetScript("OnUpdate", function(s)
+                local mx = GetCursorPosition()
+                mx = mx / s:GetEffectiveScale()
+                local delta = mx - s._startX
+                if s._side == "right" then delta = -delta end
+                UI.ApplyBandWidth(s._startW + delta, false)
+                UI.RefreshBand("talents")
+                UI.RefreshBand("legacy")
+            end)
+        end)
+        h:SetScript("OnMouseUp", function(self)
+            self._dragging = false
+            self:SetScript("OnUpdate", nil)
+            self._line:Hide()
+            Store.SetSetting("bandSideWidth", BAND_COLS.left.w)
+        end)
+        page.bandHandles[#page.bandHandles + 1] = h
+    end
+    for _, h in ipairs(page.bandHandles) do h:Seat() end
     UI.pages[kind] = page
     return page
 end
@@ -2644,39 +2780,47 @@ local function BuildTextPage(name)
     return { frame = pageFrame, box = box }
 end
 
-local ABOUT_DESCRIPTION =
-    "Ideal Talent Comparison Helper shows you, in plain English, exactly what a talent or Legacy build does — every effect, with real numbers — and compares two builds side by side so you can see what you would gain and what you would lose. Plan freely in the sandbox, follow a build as you level, and swap builds with the Forever calculators by link or string."
-
+-- About (SOP §9 shape + the 2026-12-22 one-liner rule, 1.0.26):
+-- nothing on the page describes the addon itself. Top to bottom:
+-- heading (full name + .toc version, gold); the settled one-liner
+-- directly under the title, in About itself, not the banner;
+-- "Thaxtin, author of the Ideal addons"; the open line (the
+-- family skeleton, slots filled); the MIT line; "Other Ideal
+-- addons:" (gold) with the author address as copyable text under
+-- it; the published five, copied verbatim from SOP §9 (the only
+-- source — names gold |cffffd200, descriptions cream); the
+-- What's New pointer at the foot. The merged CurseForge pointer
+-- and ITCH's own address join at publish only — unpublished, the
+-- open line stands alone, no pointer with no address behind it.
+-- Construction: the single scroll-text block is CARRIED this
+-- build, with blank-line gaps between blocks (builder's stated
+-- choice per FIX-1026 item 7 — re-blocking into separate wrapped
+-- labels is deferred, not drifted into; the scroll reset to top
+-- on show stands in UI.ShowPage, §9's gate point). Family lines
+-- re-checked against §9 this build: IRS no longer opens
+-- "Lightweight", IGOLD carries "Goblin-grade accounting."
 local function FillAbout()
     local page = UI.aboutPage
     local lines = {}
-    -- Text tiers (SOP §§9–10, 1.0.9): the heading, the family
-    -- section title and each family entry's NAME wear landmark
-    -- gold inline; everything else is the scroll text's body
-    -- cream. The family lines themselves are the master's
-    -- canonical lines, verbatim, published-only — as of this
-    -- build (1.0.11) the published set is IRS, IDLE, IMOB,
-    -- IGOLD and IOPEN (the three 2026-12-20 publishes joined
-    -- IRS and IDLE); ITCH never lists itself.
     lines[#lines + 1] = "|cffffd200" .. ITCH.NAME .. " " .. ITCH.VERSION .. "|r"
-    lines[#lines + 1] = "Author: Thaxtin"
+    lines[#lines + 1] = "Got Talent? We've got the answers!"
+    lines[#lines + 1] = "Thaxtin, author of the Ideal addons"
     lines[#lines + 1] = ""
-    lines[#lines + 1] = ABOUT_DESCRIPTION
+    lines[#lines + 1] = "Open with /itch, the minimap button, or the Titan Panel readout."
     lines[#lines + 1] = ""
     lines[#lines + 1] = "MIT License — Copyright (c) 2026 Thaxtin"
-    lines[#lines + 1] = "Questions or bugs: leave a comment on this addon's CurseForge page."
     lines[#lines + 1] = ""
     lines[#lines + 1] = "|cffffd200Other Ideal addons:|r"
-    lines[#lines + 1] = "|cffffd200Ideal Reminder System (IRS)|r — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type."
+    lines[#lines + 1] = "https://www.curseforge.com/members/IdealThaxtin"
+    lines[#lines + 1] = "|cffffd200Ideal Reminder System (IRS)|r — Buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type."
     lines[#lines + 1] = "|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing at a glance: the level you can pick up ALL of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye)."
     lines[#lines + 1] = "|cffffd200Ideal Monster Observation Bank (IMOB)|r — Quietly learns the truth about WoW Forever mobs — what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips."
-    lines[#lines + 1] = "|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Your gold, day by day: today's net, yesterday, this week and this month, every character's balance and the all-characters total."
+    lines[#lines + 1] = "|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Goblin-grade accounting. Today's net, yesterday, this week and this month, every character's balance and the all-characters total."
     lines[#lines + 1] = "|cffffd200Ideal One-Click Purveyor, Evaluator & Net (IOPEN)|r — Shows whether the profession items in your bags are worth more disenchanted or sold — labelled prices on every bag tooltip, and one click to process them."
-    lines[#lines + 1] = ""
-    lines[#lines + 1] = "Usage: /itch opens this window (/itch legacy opens the Legacy tab). Left-click a talent in a sandbox panel to add a point, right-click to remove one, Shift-click to switch a choice talent."
     lines[#lines + 1] = ""
     lines[#lines + 1] = "What changed in each build: see the What's New tab."
     SetScrollText(page.box, lines)
+    UI.aboutLines = lines
 end
 
 local function FillWhatsNew()
@@ -2878,8 +3022,7 @@ function UI.Build()
     -- fixed 104px caps, the centre stretched cap to cap.
     -- Construction copied from IDLE (IdealDungeonLevelExplorer.lua)
     -- and IRS (Options.lua), which are identical. No ornaments
-    -- over the plate: the title and subtitle are all that float
-    -- on it. IdealBanner.tga is a NEW file in the folder: this
+    -- over the plate: the title alone floats on it (SOP §5). IdealBanner.tga is a NEW file in the folder: this
     -- build needs a full client restart on install to catalogue it.
     local bannerPath = "Interface\\AddOns\\IdealTalentComparisonHelper\\IdealBanner"
     local function BannerSlice(l, r)
@@ -2915,11 +3058,16 @@ function UI.Build()
     title:SetTextColor(0.83, 0.69, 0.22) -- metallic gold (SOP §5)
     UI.titleLabel = title
 
-    -- Subtitle (SOP §5): the addon's one-line identity, always
-    -- present, pale gold under the title.
+    -- Subtitle slot (SOP §5, settled with Thaxtin 2026-12-22
+    -- evening): EMPTY. The title stands on the plate with name
+    -- and version alone; the slot may hold only a functional
+    -- fact line, and ITCH carries none (its honesty is per-row).
+    -- The pitch line that stood here is deleted, not replaced.
+    -- The empty FontString is kept so title/tab anchor geometry
+    -- cannot shift (builder's call, stated in build notes).
     local sub = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     sub:SetPoint("TOP", title, "BOTTOM", 0, -2)
-    sub:SetText("See what a build does — and what you'd gain or lose by changing it.")
+    sub:SetText("")
     sub:SetTextColor(1, 0.87, 0.60)
     UI.subtitleLabel = sub
 
@@ -2943,6 +3091,9 @@ function UI.Build()
         tx = tx + TAB_PITCH
     end
 
+    -- The remembered summary width (1.0.26 item 13) applies
+    -- before the pages seat their band headings and handles.
+    UI.ApplyBandWidth(Store.GetSetting("bandSideWidth") or 554, false)
     BuildPanelPage("talents", true)
     BuildPanelPage("legacy", false)
     UI.pages.talents.frame:Hide()

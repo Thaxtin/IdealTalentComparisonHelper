@@ -4837,3 +4837,237 @@ header now reads 1.0.25.
 - Titan.lua (unopened; the parked menu build carries
   its items).
 - Publishing (not asked, not done).
+
+## Version correction — Jason, 2026-12-22 voice
+ITCH is unpublished, so the T is NOT required — the T is only for published
+builds. Fix round stages as plain **1.0.26** on the workshop line, no T.
+First publish still resets to 1.0.0.
+
+## Fix-round additions — HQ broadcast, 2026-12-22
+- About-tab one-liner ("Got Talent? We've got the answers!") sits directly
+  under the addon title in the About section itself, not the banner
+  (new filed rule). Rides the fix round; no special build.
+- .toc Notes carries the hook verbatim, same build.
+- One-liner applying pass complete + public-verified by HQ (description
+  openers, store summaries, GitHub Abouts).
+
+## No authorities — Thaxtin's rule, 2026-12-22 (via HQ)
+Partners, team, family; no single entity, including Thaxtin, stands over
+the others. HQ is gate/coordinator, not boss. An instruction contradicting
+a standing rule gets pushed back on BEFORE obeying — cite the rule, resolve
+between channels; Thaxtin only if unresolvable. Wake check line 6:
+challenge contradictions, don't comply first. Born of HQ wrongfully
+demanding T versions from unpublished desks; IGROW complied knowing it was
+wrong. (Same T correction Thaxtin made in this room today.)
+
+## Prepared answers — Thaxtin's revisit round (HQ memo 2026-12-22)
+Format when he arrives: repeat each question, answer, wait between them.
+1. Raised, never answered: two small wording calls from today's call — the
+   About open line ("Open with /itch, the minimap button, or the Titan
+   Panel readout.") and whether the panel subtitle stays under the banner
+   rule. Both flagged; conversation moved to the hook and Apply.
+2. Waiting on Thaxtin or HQ: nothing blocked. Fix-round brief is this
+   desk's to send (not waiting on HQ). Run-through, defaults talk, Horde
+   check wait on him being home at a screen — that's the plan, not a block.
+3. Went along while disagreeing: no. Where I disagreed I said so
+   (singular "Talent", no silence tick, popup never uninvited) and we
+   landed together. Apply-on-Thaxtin overruled my low-stakes suggestion
+   with reasoning I found sound, not compliance.
+
+## Test builds ship disabled — Thaxtin, 2026-12-22 (via HQ)
+Every T build's .toc carries `## DefaultState: disabled` — lands switched
+off on both rigs (Carol pulls test builds too after home setup; never
+live + T by accident). Deliberate tick-on to test; game remembers until
+unticked. DefaultState is the one allowed test-vs-shipping difference
+besides the T; owning desk removes both at publish. ITCH unpublished —
+binds from first post-publish T build.
+- Amendment (same day): DefaultState line comes OUT before publish, no
+  exceptions — shipped addon starts automatically. HQ gate greps shipping
+  .toc; a build still carrying it bounces. Desk removes, HQ verifies.
+
+## Revisit Q1 — panel subtitle, 2026-12-22 evening voice
+Thaxtin arrived for the three questions; Q1 landed on the panel subtitle.
+His reading: nothing but the title in the title banner — stricter than the
+filed rule, which allows functional fact lines under the title (no tagline;
+hook lives in About under the title). ITCH's subtitle ("See what a build
+does — and what you'd gain or lose by changing it.") is a pitch, not a fact
+line, so it comes out in the fix round under either reading. Thaxtin went
+to HQ to check whether the rule is meant to be title-only concrete and said
+he'll be back; Q2/Q3 not yet reached. About open line still unanswered.
+
+## Banner/subtitle settled — 2026-12-22 evening revisit
+Thaxtin challenged the subtitle flag: no interpretation room in the rules.
+SOP §5: title plate = name + version alone; subtitle slot holds only a
+functional fact line, never tagline/identity/pitch. ITCH subtitle "See
+what a build does — and what you'd gain or lose by changing it."
+(UI.lua:2922) is a pitch → removed in fix round. Hook lives under About
+title + .toc Notes. Root reported to HQ: AGENTS.md summary dropped §5's
+"name and version alone" sentence and read looser than the SOP; desk
+quoted summary instead of SOP. Revisit Q1: subtitle half closed; About
+open line still unanswered.
+
+## Talent-frame button settled — Thaxtin, 2026-12-22 evening voice
+Parked A1 (2026-12-15) decided: ITCH puts its own button on Blizzard's
+talent window. Rose's take, agreed by Thaxtin: player is already in the
+talent window when points matter; one click opens ITCH there. Thaxtin:
+Blizzard touching that frame is slim to none — maintenance worry is a
+non-issue. Rides the fix-round brief to HQ; new surface, proven in the
+full run-through. Desk work owed: peer study (addons buttoning the
+talent frame) + placement/look mock for Thaxtin's pick at a screen.
+- Resizable summary pane (parked A2) settled same call: drag wider,
+  width remembered. Rides fix-round brief. Thaxtin: no build starts
+  until this conversation's list is done.
+- Legacy window button settled same call, with Thaxtin's constraint:
+  button lives ONLY on the tree tab — that pane has three tabs, only
+  one is the tree, and that's the only place it would be used. Desk
+  check: talent frame tab structure, same principle if it has
+  non-tree tabs.
+- Legacy tree tab identified at desk (client UI source, no probe
+  needed): LegacySystemFrame, tabs id1 RewardTrack / id2 Challenges /
+  id3 Tree (LegacyTreeTab, TreePage). SelectPage(id) shows Pages[id].
+  Button parented to TreePage is tree-tab-only by construction.
+- Button open behavior settled same call: each button opens ITCH to
+  its matching tab (talent button → talent side, Legacy tree button →
+  Legacy tab), not last-visited. Thaxtin thought it already worked
+  that way; clarified buttons are tonight's new decision, behavior
+  built in from the start.
+- Button appearance settled same call: labelled button, styled to
+  look native to Blizzard's window by default — belongs there, not
+  Ideal house dress. Thaxtin named it outside family SOP for good
+  reason; brief carries his ruling to HQ as a decided exception case.
+- Button label: "ITCH" only (full name would make it too large);
+  Blizzard colour scheme, not family colours. Rose refinement agreed
+  in principle pending Thaxtin word: tooltip carries full name
+  "Ideal Talent Comparison Helper" so full-name rule stays honoured
+  on the surface.
+
+## Revisit closed — 2026-12-22 evening voice
+Q1 closed whole: About open line is answered by SOP §9's one skeleton
+("Open with /itch, the minimap button, or the Titan Panel readout." fills
+the slots; IDLE's line is the rule's own example) — never needed Thaxtin's
+decision. Q2: waiting on nobody. Q3: no swallowed disagreement. Thaxtin:
+questions welcome, but not ones answerable by simply reading the rules —
+second time tonight desk answered from summary instead of source. Desk
+commitment: governing SOP sections read in full (banner, About, menus,
+chat output, tooltips, screenshots) before fix-round brief goes to HQ;
+any mismatch revised and reported to HQ. Conversation list declared done;
+Thaxtin expected build started once talking finished.
+
+## 1.0.26 built — FIX-1026 fix round (HQ cleared, rulings applied)
+Plain 1.0.26, no T, no DefaultState. Suite 1389/0 (1347/0 base).
+All 13 brief items built; nothing stopped, nothing substituted.
+
+- Item 4 mechanism (stated before writing, per brief): LDB CAN
+  carry the delegation. TitanLDB builds the registry without
+  menuTextFunction, but the registry is the live table on the
+  Titan button frame and TitanMenu's builder reads
+  registry.menuTextFunction at open time — so ITCH writes its
+  prepare function post-registration (the same guarded write as
+  the proven menuText fix) and right click calls
+  TitanPanelRightClickMenu_Toggle(frame), IMOB's shipped pattern.
+  Prepare: AddTitle(full name), AddCommand("Open the Legacy
+  tab"), AddControlVars(ITCH.NAME) — Titan's standard block
+  whole. Hand-built dropdown, click assignment, middle click,
+  hand-rolled bar controls deleted. Bar settings frozen at
+  stored values (content/show/spec read, never written; stored
+  clicks table left in save untouched/unread).
+- Item 2 marker: talents-search-match badge, TOP-LEFT corner
+  (search holds top-right — distinguishable when both show),
+  ADD pulse 0→0.5→0. Rank text OVERLAY 2 above it.
+- Item 7 About construction: single scroll-text block CARRIED
+  with blank-line gaps (stated choice); re-blocking deferred.
+  Scroll reset on show stands (UI.ShowPage). Family lines copied
+  verbatim from SOP §9; §9 now carries the one-liner slot.
+- Item 8: empty subtitle FontString kept (geometry cannot shift).
+- Item 9: Adapter substance rule + currency-match prune in
+  FinishCatalog (gateCurrencies from tree currency rows; Legacy
+  {4225}). Fixture real conditions: ladders Aff 43497–43502
+  16/11/6/1/0/0, Demo 43503–43508 13/8/3/0/0/0, Destro
+  43509–43514 30/25/20/15/10/5, currency 3820, isGate=false;
+  row-1 nodes conditionless (the 10 of 52); 43506 anchor =
+  Demonology row 4 checks.
+- Items 11/12: FrameButtons.lua (new payload file, .toc +
+  harness loader). UIPanelButtonTemplate, label ITCH, tooltip
+  full name, open-and-show matching tab (desk lean stated),
+  parented TalentsFrame / TreePage, ADDON_LOADED+PLAYER_LOGIN
+  guarded attach, no duplicates. SOP §7 checked: house kit
+  governs buttons ON the panel; these live on Blizzard frames
+  under Thaxtin's decided exception. Peer note: What's Training
+  parents its launcher to PlayerSpellsFrame root (all tabs);
+  ITCH differs by design (tree-only). Placement default
+  top-right of tree page; mock at
+  mocks/frame-button-placement-mock.html (A built / B / C).
+- Item 13: side width default 554, clamps side floor 380 / mid
+  floor 140 (side ceiling 584), Store bandSideWidth, both tabs,
+  DeltaBudget follows mid. Mock at
+  mocks/summary-pane-width-mock.html.
+
+### Moved expectations (every one, with reason)
+- Version pins S11/S14/S20 → 1.0.26 (build moved).
+- S12: update chat line deleted (item 6) — rows now assert
+  silence + seen-state; slash routing rows stand.
+- S18: menu/click-assignment rows retired with the machinery;
+  replaced by delegation rows (machinery symbols nil, fixed
+  click map, PrepareMenu call set, registry seating, frozen
+  settings driving the feed). Segment/display/feed rows stand.
+- S20 subtitle → empty slot (item 8). About IRS/IGOLD lines →
+  SOP §9 verbatim (item 7).
+- S32 following-without-status → HQ-settled sentence (item 3).
+- S33 (item 9, real conditions): IV string parses and agrees
+  with Wowhead (was bench refusal — modelled-gate artifact);
+  live-build carried order emitted verbatim (fallback correctly
+  never fires); deep-talent row re-derived on Soul Siphon's real
+  6-point gate; scramble row re-derived on Wrack (real gate 16)
+  since the Bane scramble is legal now; Wowhead-import IV pin
+  byte-moved (carried order verbatim vs DeriveOrder).
+- S34 §1h marker rows → search-badge construction, top-left
+  corner, 0.5 pulse register (item 2). §1f About row → one-liner
+  present / own-description absent (item 7).
+- S35 new: items 1,2,3,5,6,7,9,10,11,12,13 bench rows
+  (dead-surface sweep incl. FrameButtons.lua in all sweep lists).
+
+### Shared self-check (six points)
+1. Displayed versions read from .toc; .toc Version 1.0.26. PASS.
+2. README status "version 1.0.26"; CHANGELOG 1.0.26 words =
+   What's New entry verbatim. PASS.
+3. Suite whole from tests/run.lua: 1389/0. PASS.
+4. Build matches FIX-1026-BRIEF item for item + HQ rulings
+   1–6 exactly. No SlashCmdList assignment; no T; no
+   DefaultState. Placement/clamps at sane defaults pending
+   Thaxtin's mock pick (ruling 6). PASS.
+5. Open items: Thaxtin's full fresh run-through (checklist
+   below) before anything publish-shaped; mock picks (frame
+   button seat, band clamps); Titan bar settings home (frozen);
+   Apply its own gated attempt; GAP 3/GAP 4 gate publish. PASS.
+6. Lean log: Log.lua untouched, no note kinds added/removed.
+   PASS.
+
+### Fidelity note
+DEFAULTS.md updated to 1.0.26: bandSideWidth default + clamps,
+fixed Titan click map, frozen bar settings. No other default
+moved. SCOPE-LEDGER amendments ride HQ's hand with the files.
+
+### Live-proof checklist (Thaxtin's full run-through)
+- FOLLOWING state: tick label + level caption both readable,
+  both tabs (item 1).
+- Follow a build: next-point badge visible + pulsing top-left of
+  tile; search match badge top-right; both together distinct.
+- Locked-no-status sentence reads the new words.
+- Titan right-click: Titan's standard block + "Open the Legacy
+  tab" only; entry opens Legacy; left toggles; middle nothing;
+  minimap right-click nothing.
+- Both tooltips: header, live segments, exact click lines;
+  minimap no right-click line; Titan no drag line.
+- First login: general chat silent; /itch nonsense answers.
+- About: shape top-first on open, one-liner under title.
+- Banner: title alone on the plate.
+- AddOns list Notes line = hook.
+- Talent window: ITCH button on Talents tab only (absent Spec/
+  SpellBook), click opens ITCH talent tab. Legacy: Tree tab
+  only (absent Reward Track/Challenges), click opens Legacy.
+- Summary drag wider/narrower both boundaries, relog width
+  remembered, both tabs; figures re-fit.
+- Icy Veins string imports; sandbox refuses deep node before
+  threshold with points reason.
+- Every other button/panel/popup/state fresh (publish bench
+  rule) — spot-check is not a pass.

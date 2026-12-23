@@ -28,10 +28,14 @@
 --   11636 / 11637), named by their joined member talents -- the
 --   11629 cluster holds Improved Life Tap -- and ordered by the
 --   clusters' left-to-right positions. Inference, stated as such.
--- * Point gates: the capture lines carry no condition data, so the
---   gates remain MODELLED as the old fixture modelled them -- a gate
---   of (row - 1) * 5 points in the tree for research rows 3 and
---   below, keyed to the joined research row.
+-- * Point gates: REAL since 1.0.26 (FIX-1026 item 9). The Lab's
+--   conditions re-read (arrival 2026-12-20-2315) settled all 18:
+--   type 0, traitCurrencyID 3820, isGate=false, plain points-spent
+--   ladders per tree. Row 1 nodes carry no condition (the 10 of
+--   52); rows 2-7 carry their tree's ladder condition. The map
+--   below is that read verbatim — condition 43506 riding the
+--   Demonology row-4 nodes (Fel Domination, Demonic Brand,
+--   Decimation) is the read's own named anchor.
 -- * Committed ranks: unchanged from the old fixture (Affliction 11 /
 --   Demonology 15 / Destruction 0, 0 unspent) -- the scenario the
 --   suite's live-read rows are written against; the catalog lines
@@ -137,11 +141,25 @@ function F.InstallWarlockClient()
             currentRank = committed,
             activeEntryID = committed > 0 and entryID or nil,
         }
-        if row >= 3 then
-            local condID = 9000 + nodeID
+        -- Real conditions (see header): ladder by tree, row 7
+        -- first. Affliction 43497-43502: 16/11/6/1/0/0;
+        -- Demonology 43503-43508: 13/8/3/0/0/0; Destruction
+        -- 43509-43514: 30/25/20/15/10/5. All isGate=false,
+        -- currency 3820 — the Adapter's substance rule (1.0.26)
+        -- is what promotes the positive thresholds to gates.
+        local LADDER = {
+            Affliction = { base = 43497, req = { [7] = 16, [6] = 11, [5] = 6, [4] = 1, [3] = 0, [2] = 0 } },
+            Demonology = { base = 43503, req = { [7] = 13, [6] = 8, [5] = 3, [4] = 0, [3] = 0, [2] = 0 } },
+            Destruction = { base = 43509, req = { [7] = 30, [6] = 25, [5] = 20, [4] = 15, [3] = 10, [2] = 5 } },
+        }
+        local ladder = LADDER[spec[6]]
+        if ladder and row >= 2 then
+            local condID = ladder.base + (7 - row)
             conds[condID] = {
-                isGate = true, spentAmountRequired = (row - 1) * 5,
-                traitCurrencyID = 1001,
+                type = 0, isGate = false, isAlwaysMet = false,
+                isSufficient = false,
+                spentAmountRequired = ladder.req[row],
+                traitCurrencyID = 3820,
             }
             info.conditionIDs[1] = condID
         end
@@ -166,7 +184,7 @@ function F.InstallWarlockClient()
         GetGroupDisplayInfoByTreeID = function() return WARLOCK_GROUPS end,
         GetTreeCurrencyInfo = function(_, treeID)
             if treeID == 1116 then
-                return { { traitCurrencyID = 1001, quantity = 0, maxQuantity = 0 } }
+                return { { traitCurrencyID = 3820, quantity = 0, maxQuantity = 0 } }
             end
             return { { traitCurrencyID = 4225, quantity = 2, maxQuantity = 16 } }
         end,

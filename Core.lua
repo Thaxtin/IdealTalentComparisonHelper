@@ -1,6 +1,6 @@
 -- Ideal Talent Comparison Helper — Core.lua
--- Namespace, version, chat output, slash command, and the first-login
--- What's New line. The Titan/LibDataBroker launcher feed lives in its
+-- Namespace, version, chat output, slash command, and the What's
+-- New seen-state bookkeeping (no chat line since 1.0.26). The Titan/LibDataBroker launcher feed lives in its
 -- own file, Titan.lua (family rule, 2026-12-15).
 -- No game-state logic lives here; Adapter.lua is the only file that reads
 -- the client's trait data, and Store.lua owns every SavedVariable.
@@ -60,11 +60,22 @@ function ITCH.Print(msg)
 end
 
 -- ---------------------------------------------------------------------------
--- What's New — one chat line on the first login after an update, once per
--- revision, account-wide. Fresh installs are silent: the very first run
--- records the current version as already seen.
+-- What's New — seen-state bookkeeping, once per revision,
+-- account-wide. Fresh installs record the current version as
+-- already seen. Nothing prints to chat (SOP §18 as amended
+-- 2026-12-21 evening; the update line was deleted in 1.0.26).
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
+    {
+        version = "1.0.26",
+        lines = {
+            "The next point ITCH points to is marked on the tile again — with the same pulsing badge the search uses, worn on the opposite corner so the two never read as one. The glow the last build tried does not exist on this client, so it showed nothing; this badge is the game's own art and renders.",
+            "ITCH now puts its own small button on the game's talent window and on the Legacy tree tab. It is dressed like the game's own buttons so it belongs there, and one click opens ITCH on the matching tab — talents from the talent window, Legacy from the Legacy window.",
+            "The summary columns can be dragged wider or narrower by the handles between them, and ITCH remembers the width. The two summaries stay the same width as each other, and the gain / loss figures re-fit themselves to the middle column.",
+            "The Titan Panel button's right-click menu is Titan's own standard menu now, with one ITCH entry on top — Open the Legacy tab. The old settings maze is gone; left click still toggles the window. Both button tooltips — Titan and minimap — now show your live talent and Legacy builds and say exactly what each click does.",
+            "Small honesty fixes: the minimap tick and the level slider no longer print over each other, the About page follows the family shape with the addon's one-liner under its title, the banner carries the name and version alone, and ITCH no longer prints an update line into your chat. Under the hood, the talent rules now use the game's real points thresholds, read from the tree itself.",
+        },
+    },
     {
         version = "1.0.25",
         lines = {
@@ -262,9 +273,11 @@ local function CheckWhatsNew()
         return
     end
     if not db.whatsNewSeen[ITCH.VERSION] then
+        -- 1.0.26 (SOP §18, 2026-12-21 evening amendment): the
+        -- once-per-update chat line is deleted outright, no
+        -- settings tick. The seen-state bookkeeping stays — the
+        -- What's New tab still needs it — but nothing prints.
         db.whatsNewSeen[ITCH.VERSION] = true
-        ITCH.Print("Updated to " .. ITCH.VERSION ..
-            " — see the What's New tab in the /itch window for what changed.")
     end
 end
 

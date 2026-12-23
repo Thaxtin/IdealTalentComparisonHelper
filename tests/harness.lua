@@ -604,7 +604,7 @@ function Harness.LoadAddon(dir)
     local files = {
         "Core.lua", "Titan.lua", "Store.lua", "Log.lua", "Adapter.lua", "Model.lua", "EffectDB.lua",
         "EffectDB_Warlock.lua", "EffectDB_Legacy.lua", "Summary.lua",
-        "Guide.lua", "ImportExport.lua", "UI.lua", "Minimap.lua",
+        "Guide.lua", "ImportExport.lua", "UI.lua", "Minimap.lua", "FrameButtons.lua",
     }
     for _, file in ipairs(files) do
         local chunk, err = loadfile(dir .. "/" .. file)
