@@ -4,7 +4,7 @@
 -- band: left summary | GAIN / LOSS | right summary, rows aligned line
 -- for line (1.0.17, the redesign). Popups for import/export/save/load.
 -- Every control drawn here is wired; features that don't exist in this
--- build (Apply, trainer actions) are drawn nowhere.
+-- build (trainer actions) are drawn nowhere. Apply's popup is Apply.lua.
 --
 -- Layout discipline (the 0.2.0 lesson, kept): the tree zone and the
 -- summary band are separate frames in separate zones — the summary can

@@ -67,6 +67,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.36",
+        lines = {
+            "Apply is here: open your talent window with points waiting and ITCH offers to spend them toward your followed build — every point listed, explained, and confirmed by you first. Never in combat, never uninvited.",
+        },
+    },
+    {
         version = "1.0.35",
         lines = {
             "A followed build from another class now says so plainly instead of pointing at an unknown talent — and it points again when you're back on the right character.",

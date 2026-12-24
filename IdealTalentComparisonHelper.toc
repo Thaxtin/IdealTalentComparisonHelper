@@ -2,7 +2,7 @@
 ## Title: Ideal Talent Comparison Helper
 ## Notes: Got Talent? We've got the answers!
 ## Author: Thaxtin
-## Version: 1.0.35
+## Version: 1.0.36
 ## IconTexture: Interface\AddOns\IdealTalentComparisonHelper\IdealSeal
 ## SavedVariables: IdealTalentComparisonHelperDB
 ## X-Curse-Project-ID:
@@ -23,3 +23,4 @@ ImportExport.lua
 UI.lua
 Minimap.lua
 FrameButtons.lua
+Apply.lua

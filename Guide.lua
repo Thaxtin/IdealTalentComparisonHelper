@@ -1,8 +1,7 @@
 -- Ideal Talent Comparison Helper — Guide.lua
 -- The locked-guide logic. A guide is a target build (the other panel's
--- build, or a save). The guide is ADVISORY ONLY: it names the next point
--- and highlights it. ITCH never spends points — no write API exists in
--- this addon, by design (the write calls' argument shapes are unprobed).
+-- build, or a save). The guide names the next point and highlights it;
+-- spending toward it is Apply.lua's job, behind its confirmation popup.
 --
 -- Settled rules:
 --   * Lock/Unlock is a state button; Auto is a separate state button.

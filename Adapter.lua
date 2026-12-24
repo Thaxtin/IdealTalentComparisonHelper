@@ -4,7 +4,7 @@
 -- changed client function degrades to nil + a reason, never an error.
 -- Routes verified by the 2026-12-05 IPROBE capture (client build 71309)
 -- and by shipping peer code read on file (MYTalent Fetch.lua, Legacy
--- Swap Adapter.lua). NO write API is called anywhere in this addon.
+-- Swap Adapter.lua). Write calls live in Apply.lua only.
 --
 -- 1.0.11 — the class-talent read was RESTARTED on the construction
 -- the 2026-12-20 six-codebase plumbing study proved (Lazy Talents'
