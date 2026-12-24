@@ -67,6 +67,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.35",
+        lines = {
+            "A followed build from another class now says so plainly instead of pointing at an unknown talent — and it points again when you're back on the right character.",
+        },
+    },
+    {
         version = "1.0.34",
         lines = {
             "The summary band stays wide, fixed — the drag divider is gone. Narrower never helped anyone read it.",

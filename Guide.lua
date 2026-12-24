@@ -33,13 +33,20 @@ function Guide.PointsAtLevel(level)
 end
 
 -- Lock the given build as the guide target for a tab kind.
-function Guide.Lock(kind, build, sourceDesc)
+-- The catalog the build was picked from rides along (talents
+-- only): the guide record is account-wide, so without the
+-- class on it a Warlock build followed on one character
+-- points at "Unknown talent" on a Warrior (1.0.33 Horde
+-- catch). Legacy is account-wide by design and stores none.
+function Guide.Lock(kind, build, sourceDesc, catalog)
     Store.SetGuide(kind, {
         locked = true,
         auto = (Store.GetGuide(kind) and Store.GetGuide(kind).auto) or false,
         sourceDesc = sourceDesc or build.label or "build",
         build = Model.ToRecord(build),
         level = Store.GetGuide(kind) and Store.GetGuide(kind).level or nil,
+        classFile = kind == "talents" and catalog and catalog.classFile or nil,
+        className = kind == "talents" and catalog and catalog.className or nil,
     })
 end
 
@@ -59,12 +66,12 @@ end
 
 -- Auto On auto-locks (the caller supplies the build to lock when there
 -- is no target yet); Auto Off only flips the flag — it never unlocks.
-function Guide.SetAuto(kind, on, buildToLock, sourceDesc)
+function Guide.SetAuto(kind, on, buildToLock, sourceDesc, catalog)
     local g = Store.GetGuide(kind) or { locked = false, auto = false }
     g.auto = on and true or false
     Store.SetGuide(kind, g)
     if on and not Guide.IsLocked(kind) and buildToLock then
-        Guide.Lock(kind, buildToLock, sourceDesc)
+        Guide.Lock(kind, buildToLock, sourceDesc, catalog)
         local g2 = Store.GetGuide(kind)
         g2.auto = true
         Store.SetGuide(kind, g2)
@@ -102,6 +109,33 @@ function Guide.Status(kind, catalog, liveBuild)
     if not out.locked then return out end
     local guide = Guide.Target(kind)
     out.guide = guide
+    -- Another class's build (talents only; Legacy is
+    -- account-wide): no subset check, no next point, no
+    -- marker — an honest state instead of "Unknown talent".
+    -- Guides locked before the class was stored carry no
+    -- classFile; foreign nodes (not in this catalog at all)
+    -- are the tell for those.
+    if kind == "talents" and catalog then
+        local g = Store.GetGuide(kind) or {}
+        local mismatch = false
+        if g.classFile and catalog.classFile then
+            mismatch = g.classFile ~= catalog.classFile
+        elseif not g.classFile then
+            for nodeID in pairs(guide.nodes) do
+                if not catalog.nodes[nodeID] then
+                    mismatch = true
+                    break
+                end
+            end
+        end
+        if mismatch then
+            out.ok = false
+            out.classMismatch = true
+            out.guideClassName = g.className
+            out.matched, out.total = 0, Model.PointsPlaced(guide)
+            return out
+        end
+    end
     local ok, nodeID, reason = Model.CheckSubset(catalog, liveBuild, guide)
     out.ok = ok
     if not ok then

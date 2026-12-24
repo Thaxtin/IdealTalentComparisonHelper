@@ -1678,7 +1678,7 @@ function UI.LoadSaveInto(panel, name, asGuide)
         return false
     end
     if asGuide then
-        Guide.Lock(panel.kind, build, "save \"" .. name .. "\"")
+        Guide.Lock(panel.kind, build, "save \"" .. name .. "\"", panel.catalog)
         panel.status = "Save \"" .. name .. "\" set as the build to follow."
     else
         panel:PushUndo()
@@ -1723,7 +1723,7 @@ function UI.ToggleGuideFromBar(page)
         if cand then
             local desc = cand.build.source == "live" and "your live build"
                 or cand.build.label or "a build"
-            Guide.Lock(kind, cand.build, desc)
+            Guide.Lock(kind, cand.build, desc, cand.catalog)
             cand.isGuideTarget = true
             local other = UI.GetOtherPanel(cand)
             if other then other.isGuideTarget = false end
@@ -1772,7 +1772,8 @@ function UI.RefreshGuideBar(kind)
     -- (the approved mock, item 3): with no guide there is
     -- nothing for it to grey (L25–L26 behaviour unchanged).
     if page.levelWidgets then
-        for _, w in ipairs(page.levelWidgets) do w:SetShown(locked) end
+        local showLevel = locked and not (st and st.classMismatch)
+        for _, w in ipairs(page.levelWidgets) do w:SetShown(showLevel) end
     end
     if kind == "talents" and page.levelValue and locked then
         local lvl = Guide.GetLevel(kind, ITCH.Adapter.PlayerLevel())
@@ -1795,6 +1796,17 @@ function UI.RefreshGuideBar(kind)
     if not st then
         page.guideText:SetText("Following: " .. desc ..
             " — your live build in the left panel shows your progress toward it.")
+        return
+    end
+    if st.classMismatch then
+        page.guideText:SetText("Following: " .. desc ..
+            (st.guideClassName
+                and " — that build is for another class (" ..
+                    st.guideClassName .. "), so ITCH can't point to" ..
+                    " its next point on this character."
+                or " — that build doesn't fit this character's" ..
+                    " class tree, so ITCH can't point to its next" ..
+                    " point here."))
         return
     end
     if st.divergence then
@@ -2445,16 +2457,17 @@ local function BuildGuideBar(page, kind, withLevel)
     end, "Follow a build as you level, or unfollow it.")
     page.autoBtn = MakeButton(bar, "Auto: Off", 84, 84, -38, function()
         local on = not Guide.IsAuto(kind)
-        local lockBuild, lockDesc
+        local lockBuild, lockDesc, lockCatalog
         if on and not Guide.IsLocked(kind) then
             local cand = page.right.build and page.right.build.source ~= "live"
                 and page.right or page.left
             if cand.build then
                 lockBuild = cand.build
                 lockDesc = (cand.build.label or "build") .. " (" .. cand.side .. " panel)"
+                lockCatalog = cand.catalog
             end
         end
-        Guide.SetAuto(kind, on, lockBuild, lockDesc)
+        Guide.SetAuto(kind, on, lockBuild, lockDesc, lockCatalog)
         if lockBuild then
             local cand = page.right.build and page.right.build.source ~= "live"
                 and page.right or page.left
