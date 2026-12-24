@@ -125,12 +125,25 @@ local function SeatTalents(b, parent)
     end
 end
 
--- Legacy seat: TreePage has no bottom action bar; the trait
--- panel (775 wide) owns the bottom-right, the selection panel
--- the upper-left. Bottom-left of the page is the free corner
--- of the left column, below the selection panel.
+-- Legacy seat: right of Apply Changes, mirroring the talent
+-- window (Thaxtin live 2026-12-24: bottom-left "needs to be
+-- to the right as well"). Legacy's Apply cluster is the same
+-- construction as talents': ApplyButton 164x22 bottom-centre
+-- of LegacyTreeTraitPanel, ResetButton 25x25 parked at its
+-- right +14 (UndoButton centred on Reset). Anchor to the
+-- cluster's right edge, same 14 gap. Anchors hold while
+-- Reset/Undo swap visibility, so the seat never moves.
 local function SeatLegacy(b, parent)
-    b:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", 8, 8)
+    local panel = parent.LegacyTreeTraitPanel
+    local anchor = panel and (panel.ResetButton or panel.ApplyButton)
+    if anchor then
+        b:SetPoint("LEFT", anchor, "RIGHT", 14, 0)
+    else
+        -- No Apply cluster found (host frame changed shape):
+        -- bottom of the page, right of centre where Apply
+        -- would sit.
+        b:SetPoint("BOTTOM", parent, "BOTTOM", 128, 8)
+    end
 end
 
 local function Attach(key, parent, targetPage, tipLine, seat)

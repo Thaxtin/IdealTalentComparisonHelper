@@ -67,6 +67,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.29",
+        lines = {
+            "The ITCH button on the Legacy tree page now sits to the right of Apply Changes, mirroring the talent window.",
+        },
+    },
+    {
         version = "1.0.28",
         lines = {
             "The ITCH button on the game's talent window now matches Apply Changes beside it — same size, same lettering, same dark dress — so it sits on that window like it belongs there. The Legacy tree button wears the same dress.",
