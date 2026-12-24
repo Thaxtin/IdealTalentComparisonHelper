@@ -67,6 +67,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.37",
+        lines = {
+            "The Apply offer reads clean now: one entry per talent with its ranks grouped, definition once, and the popup never grows taller than your talent window.",
+        },
+    },
+    {
         version = "1.0.36",
         lines = {
             "Apply is here: open your talent window with points waiting and ITCH offers to spend them toward your followed build — every point listed, explained, and confirmed by you first. Never in combat, never uninvited.",

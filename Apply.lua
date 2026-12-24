@@ -8,9 +8,10 @@
 --   * Confirmation mandatory, every time. No "don't ask me again"
 --     tick. Buttons read Apply / Cancel.
 --   * Popup movable, re-centres over the talent window each open,
---     sizes to its text. Full picture: every point listed with
---     name and rank, the talent's definition, and ITCH's
---     gain/loss summary for the change.
+--     sizes to its text, never taller than the talent window
+--     (scrolls). Full picture: every talent listed once with its
+--     rank span, the talent's definition, and ITCH's gain/loss
+--     summary for the change.
 --   * Add-only: live must be a subset of the followed build
 --     (Guide.Status ok). Divergence or another class's build =
 --     no popup at all.
@@ -104,7 +105,8 @@ local function AfterBuild(live, plan)
     return after
 end
 
--- Popup body text: every point listed, definition, gain/loss.
+-- Popup body text: every talent listed once (grouped ranks),
+-- definition once, gain/loss summary.
 -- describe(entry) -> definition string or nil (injectable).
 function Apply.BodyText(catalog, live, guide, plan, describe)
     local lines = {}
@@ -113,12 +115,28 @@ function Apply.BodyText(catalog, live, guide, plan, describe)
         plan.count == 1 and "" or "s", plan.count,
         plan.count == 1 and "" or "s")
     lines[#lines + 1] = ""
+    -- Group by talent (1.0.37): one entry per talent, definition
+    -- once. Per-point listing made a 31-point respec a screen
+    -- tower of repeated definitions (live catch, Thaxtin).
+    local groups, byNode = {}, {}
     for _, s in ipairs(plan.steps) do
-        local node = catalog.nodes[s.nodeID]
-        local entry = node and node.entryByID[s.entry]
-        local name = (entry and entry.name) or Model.NodeName(catalog, s.nodeID)
-        lines[#lines + 1] = string.format("|cffffd200%s|r — rank %d to %d",
-            name, s.fromRank, s.toRank)
+        local g = byNode[s.nodeID]
+        if not g then
+            g = { nodeID = s.nodeID, entry = s.entry,
+                fromRank = s.fromRank, toRank = s.toRank, points = 0 }
+            byNode[s.nodeID] = g
+            groups[#groups + 1] = g
+        end
+        g.toRank = s.toRank
+        g.points = g.points + 1
+    end
+    for _, g in ipairs(groups) do
+        local node = catalog.nodes[g.nodeID]
+        local entry = node and node.entryByID[g.entry]
+        local name = (entry and entry.name) or Model.NodeName(catalog, g.nodeID)
+        lines[#lines + 1] = string.format("|cffffd200%s|r — rank %d to %d%s",
+            name, g.fromRank, g.toRank,
+            g.points > 1 and string.format(" (+%d points)", g.points) or "")
         local def = describe and entry and describe(entry) or nil
         if def and def ~= "" then
             lines[#lines + 1] = "    " .. def
@@ -341,7 +359,8 @@ end
 
 -- ---------------------------------------------------------------------------
 -- Popup: house dress, movable, re-centres over the talent window
--- on each open, sizes to its text (scrolls past a screen cap).
+-- on each open, sizes to its text (scrolls past a cap no taller
+-- than the talent window).
 -- ---------------------------------------------------------------------------
 local popup = nil
 local currentOffer = nil
@@ -430,7 +449,15 @@ function Apply.Show(offer, anchorFrame)
     p.text:SetText(offer.body)
     local textH = p.text:GetStringHeight() or 60
     local screenH = UIParent and UIParent:GetHeight() or 900
-    local bodyH = math.min(textH, math.max(80, screenH - 220))
+    -- Cap (1.0.37): never taller than the talent window it sits
+    -- over, and never a screen tower — body scrolls past the cap.
+    -- Chrome around the body is 38 + 12 + 22 + 14 = 86.
+    local cap = math.min(480, screenH - 220)
+    local anchorH = anchorFrame and anchorFrame:GetHeight() or nil
+    if anchorH and anchorH > 0 then
+        cap = math.min(cap, anchorH - 86)
+    end
+    local bodyH = math.min(textH, math.max(80, cap))
     p.frame:SetSize(W, 38 + bodyH + 12 + 22 + 14)
     p.scroll:SetSize(W - 28, bodyH)
     p.body:SetSize(W - 28 - 24, textH)
