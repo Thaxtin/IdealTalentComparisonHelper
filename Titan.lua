@@ -135,12 +135,50 @@ local function TitanPlugins()
     return tg and tg.plugins or nil
 end
 
+-- Sync Titan's own copy of the feed text (1.0.33, live catch:
+-- bar blank on load until the readout option was switched).
+-- Titan does not read the LDB object when it draws the button:
+-- TitanLDB copies label/text into the plugin registry's
+-- LDBVariables at creation and updates that copy only from the
+-- LDB attribute-changed callback — and its callback handler
+-- (TitanLDBTextUpdate) drops every change that arrives before
+-- Titan's PLAYER_ENTERING_WORLD init finishes
+-- (Titan_G.InitializedPEW). Our PEW refresh lands in that
+-- window, so Titan's copy stays "" while the LDB object holds
+-- the segment; LDB then suppresses every later same-value
+-- assignment, so the 2/10/60 retries never re-fire the
+-- callback and the blank sits until the text genuinely changes
+-- (switching the readout option). Titan's own RefreshAll,
+-- meant to close this gap, runs before InitializedPEW is set
+-- and its updates are dropped by the same guard.
+-- So ApplyDisplay also writes Titan's copy directly — the same
+-- guarded registry write FixTitanPluginListName already makes
+-- for menuText — and asks Titan to redraw, but only when the
+-- copy actually differs, so a healthy callback path is never
+-- fought and no redraw is wasted. Other broker bars keep
+-- reading the LDB object as before.
+local function SyncTitanDisplay(label, text)
+    local plugins = TitanPlugins()
+    if not plugins or type(plugins.Get) ~= "function" then return end
+    local ok, plugin = pcall(plugins.Get, ITCH.NAME)
+    if not ok or type(plugin) ~= "table" then return end
+    local ldb = plugin.LDBVariables
+    if type(ldb) ~= "table" then return end
+    if ldb.text == text and ldb.label == label then return end
+    ldb.text = text
+    ldb.label = label
+    if type(plugins.UpdateButton) == "function" then
+        pcall(plugins.UpdateButton, ITCH.NAME)
+    end
+end
+
 local function ApplyDisplay()
     if not feedObject then return end
     local s = Settings()
     local label, text = ComposeDisplay(s, talentSegment, legacySegment)
     feedObject.label = label
     feedObject.text = text
+    SyncTitanDisplay(label, text)
     -- Text-only mode hides the icon through Titan's own ShowIcon
     -- variable (TitanConfig's Setter makes the same call); every
     -- other mode restores it. Written only when the mode changes
@@ -498,6 +536,7 @@ ITCH.Titan = {
     TooltipLines = TooltipLines,
     RefreshBar = RefreshBar,
     ScheduleRefreshRetries = ScheduleRefreshRetries,
+    SyncTitanDisplay = SyncTitanDisplay,
     SetReadout = SetReadout,
     ReadoutChoices = READOUT_CHOICES,
     GetFeedObject = function() return feedObject end,

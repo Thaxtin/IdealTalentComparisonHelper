@@ -67,6 +67,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.33",
+        lines = {
+            "The Titan Panel readout now fills in on load by itself — no menu visit needed to wake it.",
+        },
+    },
+    {
         version = "1.0.32",
         lines = {
             "Run-through fixes: the level slider greys the followed build again, the next-point marker shows in both panels, the search box has a clear X, About spacing evens out, and the Titan menu wears solid black on purpose.",
