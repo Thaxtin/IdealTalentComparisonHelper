@@ -50,6 +50,23 @@ end
 Minimap.AddMenuEntries = AddMenuEntries
 
 local minimapMenu
+-- The dress is scoped to OUR menu only (rule 2026-12-24:
+-- Titan-hosted menus keep Titan's background, flagged host gap;
+-- our own menus solid black, never chase Titan's smoke).
+-- DropDownList1 is shared with every dropdown in the client,
+-- Titan's included, so the original backdrop colour is captured
+-- before first dress and restored when the list hides.
+local origBackdropColor = nil
+local function RestoreMenuBackdrop()
+    local list = _G.DropDownList1
+    local backdrop = list and list.MenuBackdrop
+    if backdrop and backdrop.SetBackdropColor and origBackdropColor then
+        pcall(backdrop.SetBackdropColor, backdrop,
+            origBackdropColor[1], origBackdropColor[2],
+            origBackdropColor[3], origBackdropColor[4])
+    end
+end
+Minimap.RestoreMenuBackdrop = RestoreMenuBackdrop
 local function ToggleMenu()
     if not minimapMenu then
         minimapMenu = CreateFrame("Frame", "ITCHMinimapMenu",
@@ -68,6 +85,14 @@ local function ToggleMenu()
     local list = _G.DropDownList1
     local backdrop = list and list.MenuBackdrop
     if backdrop and backdrop.SetBackdropColor then
+        if not origBackdropColor and backdrop.GetBackdropColor then
+            local ok, r, g, b, a = pcall(backdrop.GetBackdropColor, backdrop)
+            if ok and r then origBackdropColor = { r, g, b, a } end
+        end
+        if list and list.HookScript and not list.__itchDressHook then
+            list.__itchDressHook = true
+            list:HookScript("OnHide", RestoreMenuBackdrop)
+        end
         pcall(backdrop.SetBackdropColor, backdrop, 0.04, 0.04, 0.04, 0.97)
     end
 end

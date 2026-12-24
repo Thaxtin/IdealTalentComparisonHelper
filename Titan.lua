@@ -253,10 +253,10 @@ end
 
 local function PrepareMenu()
     if type(_G.TitanPanelRightClickMenu_AddTitle) == "function" then
-        _G.TitanPanelRightClickMenu_AddTitle(ITCH.NAME)
+        _G.TitanPanelRightClickMenu_AddTitle("|cffffd200" .. ITCH.NAME .. "|r")
     end
     if type(_G.TitanPanelRightClickMenu_AddCommand) == "function" then
-        _G.TitanPanelRightClickMenu_AddCommand("Open the Legacy tab", "legacy",
+        _G.TitanPanelRightClickMenu_AddCommand("|cffebe6d6Open the Legacy tab|r", "legacy",
             function() ITCH.UI.Toggle("legacy") end)
     end
     -- Readout ticks through Titan's raw-button route (IDLE/IMOB
@@ -296,6 +296,12 @@ local function OpenTitanMenu(frame)
     end
     if _G.GameTooltip and _G.GameTooltip.Hide then
         pcall(_G.GameTooltip.Hide, _G.GameTooltip)
+    end
+    -- Titan-hosted menu keeps Titan's background (host gap,
+    -- flagged): undo any minimap-menu dress on the shared
+    -- DropDownList1 before Titan paints its own.
+    if ITCH.Minimap and ITCH.Minimap.RestoreMenuBackdrop then
+        ITCH.Minimap.RestoreMenuBackdrop()
     end
     local ok = pcall(_G.TitanPanelRightClickMenu_Toggle, frame)
     if not ok then Note("error", "Titan menu toggle failed") end

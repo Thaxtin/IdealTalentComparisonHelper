@@ -67,6 +67,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.31",
+        lines = {
+            "Menu dress corrected to the family scheme: gold header, cream entries, our minimap menu solid black — and Titan's menu keeps Titan's own background again.",
+        },
+    },
+    {
         version = "1.0.30",
         lines = {
             "The Titan Panel readout fills in again — your spec on the bar, not just in the tooltip. Right-click either button, Titan or minimap, to choose how it reads: spec with numbers, spec without numbers, or off. The tooltip follows the same choice.",
