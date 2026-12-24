@@ -1889,49 +1889,14 @@ UI.BAND_COLS = BAND_COLS
 -- never heard of BAND_COLS — UI owns the width and hands
 -- Summary the number (FIX-1020 §1b).
 Summary.DeltaBudget = math.floor(BAND_COLS.mid.w / 7)
--- Resizable summary pane (1.0.26, FIX-1026 item 13, settled
--- 2026-12-22): the side summary cells trade width with the
--- middle GAIN/LOSS column inside the band's fixed span (child
--- x 10..1334, 8px gutters: side*2 + mid + 16 = 1324). Left and
--- right stay EQUAL — rows align line for line by construction
--- and unequal sides would break the band's reading. Default is
--- the standing geometry (side 554, mid 200); the width persists
--- in SavedVariables (Store key bandSideWidth, FillMerge-safe)
--- and both tabs share the one width. Clamps are this build's
--- sane defaults — side floor 380, mid floor 140 (side ceiling
--- 584) — and the placement mock carries them for Thaxtin's
--- pick; they move by changing these two numbers, nothing else.
-local BAND_SIDE_MIN, BAND_MID_MIN = 380, 140
-local BAND_SPAN = 1324 -- 10..1334 inside the scroll child
-function UI.ApplyBandWidth(sideW, persist)
-    sideW = math.floor(tonumber(sideW) or 554)
-    local sideMax = math.floor((BAND_SPAN - 16 - BAND_MID_MIN) / 2)
-    if sideW < BAND_SIDE_MIN then sideW = BAND_SIDE_MIN end
-    if sideW > sideMax then sideW = sideMax end
-    local midW = BAND_SPAN - 16 - sideW * 2
-    BAND_COLS.left = { x = 10, w = sideW }
-    BAND_COLS.mid = { x = 10 + sideW + 8, w = midW }
-    BAND_COLS.right = { x = 10 + sideW + 8 + midW + 8, w = sideW }
-    Summary.DeltaBudget = math.floor(midW / 7)
-    if persist then Store.SetSetting("bandSideWidth", sideW) end
-    -- Re-seat what is already built: the GAIN/LOSS heading over
-    -- its column and the drag handles on the column boundaries,
-    -- on both pages. Row cells re-seat in RefreshBand.
-    for _, kind in ipairs({ "talents", "legacy" }) do
-        local page = UI.pages and UI.pages[kind]
-        if page and page.bandMidTitle then
-            page.bandMidTitle:ClearAllPoints()
-            page.bandMidTitle:SetPoint("TOPLEFT", page.frame, "TOPLEFT",
-                10 + BAND_COLS.mid.x, -(BANDHEAD_Y + (UI.guideGrowth or 0)))
-            page.bandMidTitle:SetWidth(BAND_COLS.mid.w)
-        end
-        if page and page.bandHandles then
-            for _, h in ipairs(page.bandHandles) do h:Seat() end
-        end
-    end
-    return sideW
-end
-function UI.BandSideWidth() return BAND_COLS.left.w end
+-- Fixed wide summary band (1.0.34, Thaxtin live 2026-12-24:
+-- "just keep it wide no reason to make it narrower"). The
+-- 1.0.26 drag handles are scrapped; the band stands at the
+-- proven geometry (side 554, mid 200) on both tabs. Wider
+-- sides (ceiling was 584) would narrow the middle column to
+-- its 140 floor and re-squish the gain/loss figures the 200
+-- width was bought for in 1.0.20. A bandSideWidth value in an
+-- old save is simply never read again.
 local BAND_CONTENT_W = PAGE_W - 20
 local DELTA_COLOURS = { gain = DELTA_GAIN, loss = DELTA_LOSS, change = DELTA_CHANGE }
 
@@ -2129,9 +2094,6 @@ function UI.SetBandExpanded(page, on)
     -- expanded band rising over the footer's tick) cannot
     -- recur, the tick having left the footer reserve whole.
     page.bandBox.h = scroll:GetHeight()
-    if page.bandHandles then
-        for _, h in ipairs(page.bandHandles) do h:Seat() end
-    end
     UI.RefreshBand(page.kind)
 end
 
@@ -2747,67 +2709,6 @@ local function BuildPanelPage(kind, withLevel)
     page.bandBox = { scroll = scroll, content = content, w = PAGE_W - 20, h = bandH }
     page.bandRows = {}
     UpdateScrollBar(page.bandBox)
-    -- Band drag handles (1.0.26 item 13): one on each column
-    -- boundary, either drags the one shared width (the right
-    -- handle mirrored — dragging it right narrows the sides).
-    -- The handle is a plain mouse frame with a hairline of the
-    -- family's gold showing on hover; it is not a button and
-    -- carries no label. Seat is this build's sane default —
-    -- the boundary gutter, band height — for the mock pick.
-    page.bandHandles = {}
-    for _, side in ipairs({ "left", "right" }) do
-        local h = CreateFrame("Frame", nil, pageFrame)
-        h:SetSize(8, bandH)
-        h:EnableMouse(true)
-        local line = h:CreateTexture(nil, "OVERLAY")
-        line:SetPoint("TOP", h, "TOP", 0, 0)
-        line:SetPoint("BOTTOM", h, "BOTTOM", 0, 0)
-        line:SetWidth(2)
-        line:SetColorTexture(1, 0.82, 0.35, 0.55)
-        line:Hide()
-        h._line = line
-        h._side = side
-        function h:Seat()
-            local x
-            if self._side == "left" then
-                x = 10 + BAND_COLS.left.x + BAND_COLS.left.w
-            else
-                x = 10 + BAND_COLS.right.x - 8
-            end
-            self:ClearAllPoints()
-            self:SetPoint("TOPLEFT", pageFrame, "TOPLEFT", x,
-                -(BAND_Y + growth))
-            if page.bandBox then self:SetHeight(page.bandBox.h) end
-        end
-        h:SetScript("OnEnter", function(self) self._line:Show() end)
-        h:SetScript("OnLeave", function(self)
-            if not self._dragging then self._line:Hide() end
-        end)
-        h:SetScript("OnMouseDown", function(self)
-            self._dragging = true
-            self._line:Show()
-            local cx = GetCursorPosition()
-            self._startX = cx / self:GetEffectiveScale()
-            self._startW = BAND_COLS.left.w
-            self:SetScript("OnUpdate", function(s)
-                local mx = GetCursorPosition()
-                mx = mx / s:GetEffectiveScale()
-                local delta = mx - s._startX
-                if s._side == "right" then delta = -delta end
-                UI.ApplyBandWidth(s._startW + delta, false)
-                UI.RefreshBand("talents")
-                UI.RefreshBand("legacy")
-            end)
-        end)
-        h:SetScript("OnMouseUp", function(self)
-            self._dragging = false
-            self:SetScript("OnUpdate", nil)
-            self._line:Hide()
-            Store.SetSetting("bandSideWidth", BAND_COLS.left.w)
-        end)
-        page.bandHandles[#page.bandHandles + 1] = h
-    end
-    for _, h in ipairs(page.bandHandles) do h:Seat() end
     UI.pages[kind] = page
     return page
 end
@@ -3132,9 +3033,6 @@ function UI.Build()
         tx = tx + TAB_PITCH
     end
 
-    -- The remembered summary width (1.0.26 item 13) applies
-    -- before the pages seat their band headings and handles.
-    UI.ApplyBandWidth(Store.GetSetting("bandSideWidth") or 554, false)
     BuildPanelPage("talents", true)
     BuildPanelPage("legacy", false)
     UI.pages.talents.frame:Hide()

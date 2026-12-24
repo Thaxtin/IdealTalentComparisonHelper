@@ -22,11 +22,8 @@ local DEFAULTS = {
     settings = {
         showMinimapButton = true,
         minimapAngle = 135,
-        -- Summary band side-cell width (1.0.26, FIX-1026 item
-        -- 13): dragged wider/narrower, remembered; default is
-        -- the standing geometry. FillMerge fills it into older
-        -- saves untouched.
-        bandSideWidth = 554,
+        -- bandSideWidth retired 1.0.34 (fixed wide band): an
+        -- old save's value stays in the file untouched, unread.
         -- Titan Panel feed (Titan.lua, 1.0.7): what ITCH's bar
         -- button shows and what its clicks do. Titan's own
         -- per-plugin toggles (show/hide, icon, label text, right

@@ -67,6 +67,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.34",
+        lines = {
+            "The summary band stays wide, fixed — the drag divider is gone. Narrower never helped anyone read it.",
+        },
+    },
+    {
         version = "1.0.33",
         lines = {
             "The Titan Panel readout now fills in on load by itself — no menu visit needed to wake it.",
