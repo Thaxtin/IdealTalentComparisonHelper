@@ -57,9 +57,40 @@ local function MakeFrameButton(parent, targetPage, tipLine)
         "UIPanelButtonNoTooltipTemplate, UIButtonTemplate")
     b:SetText(ITCH.SHORT)
     -- After SetText: the fit-to-text behaviour may resize on
-    -- text set; pin the seat size last. Height matches Apply
-    -- Changes (22); width is label + breathing room.
-    b:SetSize(64, 22)
+    -- text set; pin the seat size last. Same size as Apply
+    -- Changes outright (164x22, Thaxtin 2026-12-24: "same font
+    -- as Apply Changes, same size") — the 64-wide 1.0.27 button
+    -- read as a tag, not a button of this window.
+    b:SetSize(164, 22)
+    -- Dark resting face (Thaxtin live verdict on 1.0.27): the
+    -- template's enabled art is red with gold text, and beside
+    -- a greyed Apply Changes it does not read native. This
+    -- client has no dark resting button template — every
+    -- shared kit is red (128-RedButton / 128-GoldRedButton).
+    -- The grey face Apply wears at rest IS Blizzard art: the
+    -- panel button's Disabled texture, with a matching
+    -- Disabled-Down for pressed. Wear those as the resting
+    -- and pushed faces; the template's own highlight texture
+    -- (UI-Panel-Button-Highlight, ADD) still answers hover,
+    -- and white GameFontHighlight text (Apply's highlight
+    -- font, same family and size) keeps the label pale on
+    -- grey instead of disabled-grey on grey. The template's
+    -- state scripts would swap the red Up/Down art back in,
+    -- so they are replaced with the same swaps in grey.
+    local function SetFace(state)
+        b._faceState = state
+        local tex = "Interface\\Buttons\\UI-Panel-Button-" .. state
+        if b.Left then b.Left:SetTexture(tex) end
+        if b.Middle then b.Middle:SetTexture(tex) end
+        if b.Right then b.Right:SetTexture(tex) end
+    end
+    SetFace("Disabled")
+    b:SetScript("OnMouseDown", function() SetFace("Disabled-Down") end)
+    b:SetScript("OnMouseUp", function() SetFace("Disabled") end)
+    b:SetScript("OnShow", function() SetFace("Disabled") end)
+    if b.SetNormalFontObject then
+        b:SetNormalFontObject("GameFontHighlight")
+    end
     b:SetFrameLevel(parent:GetFrameLevel() + 10)
     b:SetScript("OnClick", function()
         ITCH.UI.Show(targetPage)
