@@ -27,10 +27,13 @@
 -- Both host frames are load-on-demand Blizzard addons: attachment
 -- is attempted at PLAYER_LOGIN and on ADDON_LOADED, guarded —
 -- absent frame, no button, no error, and never a duplicate.
--- Placement is this build's sane default (top-right of the tree
--- page, clear of the close button's corner by the offset below);
--- the placement mock carries it for Thaxtin's pick at a screen,
--- and moving it is changing the two offsets in Attach.
+-- Placement (1.0.27, Thaxtin's live review 2026-12-24): the
+-- 1.0.26 top-right seat sat under the talent window's search box
+-- and read as foreign. The button now sits on the bottom bar,
+-- right of Apply Changes — where the window's own actions live.
+-- Styling is Apply Changes' exact template pair (see
+-- MakeFrameButton), so the button wears whatever the host
+-- window wears, in every state.
 
 local _, ITCH = ...
 
@@ -42,9 +45,22 @@ local buttons = {}
 -- One shared construction for both buttons, differing only in
 -- parent frame and target tab (brief item 12).
 local function MakeFrameButton(parent, targetPage, tipLine)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    b:SetSize(52, 22)
+    -- Apply Changes' own inherits, verbatim from
+    -- Blizzard_ClassTalentsFrame.xml (Camelot):
+    --   <Button parentKey="ApplyButton"
+    --     inherits="UIPanelButtonNoTooltipTemplate, UIButtonTemplate"
+    -- Same art, same fonts, same disabled face as the host
+    -- window's action button — native by construction, not by
+    -- colour-matching. UIButtonTemplate's mixin scripts are
+    -- replaced below by our own OnClick/OnEnter/OnLeave.
+    local b = CreateFrame("Button", nil, parent,
+        "UIPanelButtonNoTooltipTemplate, UIButtonTemplate")
     b:SetText(ITCH.SHORT)
+    -- After SetText: the fit-to-text behaviour may resize on
+    -- text set; pin the seat size last. Height matches Apply
+    -- Changes (22); width is label + breathing room.
+    b:SetSize(64, 22)
+    b:SetFrameLevel(parent:GetFrameLevel() + 10)
     b:SetScript("OnClick", function()
         ITCH.UI.Show(targetPage)
     end)
@@ -60,12 +76,36 @@ local function MakeFrameButton(parent, targetPage, tipLine)
 end
 FrameButtons.MakeFrameButton = MakeFrameButton
 
-local function Attach(key, parent, targetPage, tipLine)
+-- Talent seat: bottom bar, right of Apply Changes. Blizzard
+-- already parks ResetButton (25x25, Undo centred on it) at
+-- ApplyButton's right +14, so anchoring to ApplyButton alone
+-- would overlap that cluster; anchor to the cluster's right
+-- edge instead, same 14 gap Blizzard uses. Anchors hold even
+-- while Apply/Reset are hidden (inspect mode), so the button
+-- keeps its seat and stays usable while inspecting.
+local function SeatTalents(b, parent)
+    local anchor = parent.ResetButton or parent.ApplyButton
+    if anchor then
+        b:SetPoint("LEFT", anchor, "RIGHT", 14, 0)
+    else
+        -- No Apply cluster found (host frame changed shape):
+        -- bottom bar, right of centre where Apply would sit.
+        b:SetPoint("BOTTOM", parent, "BOTTOM", 128, 8)
+    end
+end
+
+-- Legacy seat: TreePage has no bottom action bar; the trait
+-- panel (775 wide) owns the bottom-right, the selection panel
+-- the upper-left. Bottom-left of the page is the free corner
+-- of the left column, below the selection panel.
+local function SeatLegacy(b, parent)
+    b:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", 8, 8)
+end
+
+local function Attach(key, parent, targetPage, tipLine, seat)
     if buttons[key] or not parent then return buttons[key] end
     local b = MakeFrameButton(parent, targetPage, tipLine)
-    -- Sane default seat: top-right of the tree page. Mock pick
-    -- may move it; nothing else depends on these offsets.
-    b:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -8, -8)
+    seat(b, parent)
     buttons[key] = b
     return b
 end
@@ -74,12 +114,12 @@ function FrameButtons.TryAttach()
     local psf = _G.PlayerSpellsFrame
     if psf and psf.TalentsFrame then
         Attach("talents", psf.TalentsFrame, "talents",
-            "Click to open ITCH on its talent tab.")
+            "Click to open ITCH on its talent tab.", SeatTalents)
     end
     local lsf = _G.LegacySystemFrame
     if lsf and lsf.TreePage then
         Attach("legacy", lsf.TreePage, "legacy",
-            "Click to open ITCH on its Legacy tab.")
+            "Click to open ITCH on its Legacy tab.", SeatLegacy)
     end
     return buttons
 end

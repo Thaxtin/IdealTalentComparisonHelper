@@ -67,6 +67,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.27",
+        lines = {
+            "The ITCH button on the game's talent window has moved to the bottom bar, right beside Apply Changes, wearing the game's own button dress — no longer tucked behind the search box. The Legacy tree button sits at the bottom of that page the same way.",
+        },
+    },
+    {
         version = "1.0.26",
         lines = {
             "The next point ITCH points to is marked on the tile again — with the same pulsing badge the search uses, worn on the opposite corner so the two never read as one. The glow the last build tried does not exist on this client, so it showed nothing; this badge is the game's own art and renders.",
