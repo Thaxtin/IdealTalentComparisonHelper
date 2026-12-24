@@ -67,6 +67,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.30",
+        lines = {
+            "The Titan Panel readout fills in again — your spec on the bar, not just in the tooltip. Right-click either button, Titan or minimap, to choose how it reads: spec with numbers, spec without numbers, or off. The tooltip follows the same choice.",
+        },
+    },
+    {
         version = "1.0.29",
         lines = {
             "The ITCH button on the Legacy tree page now sits to the right of Apply Changes, mirroring the talent window.",

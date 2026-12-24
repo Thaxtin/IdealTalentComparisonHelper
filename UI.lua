@@ -3151,5 +3151,12 @@ function UI.Toggle(page)
         UI.Hide()
     else
         UI.Show(page)
+        -- Opening the panel is proof the player is looking; re-read
+        -- the Titan bar then too (1.0.30: a login-timing blank must
+        -- not survive the first open). Guarded — Titan.lua loads
+        -- before UI.lua, but the feed may be absent entirely.
+        if ITCH.Titan and ITCH.Titan.RefreshBar then
+            ITCH.Titan.RefreshBar()
+        end
     end
 end

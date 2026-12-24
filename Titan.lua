@@ -40,12 +40,11 @@
 -- controlVariables, which TitanLDB sets). LDB carries the
 -- delegation; no brief amendment needed.
 --
--- Bar content/display settings (Store "titan": content/show/spec)
--- are FROZEN at their stored values this build (HQ ruling): the
--- menu that set them is gone, and whether they move to the panel
--- or die is Thaxtin/HQ's call, not this file's. The stored
--- clicks table is likewise left in the save untouched and
--- unread.
+-- Bar content/display settings (Store "titan": content/show/spec):
+-- content/show stay frozen at stored values; spec unfroze
+-- 1.0.30 by Thaxtin's direction — the readout ticks in both
+-- right-click menus write it (SetReadout below). The stored
+-- clicks table is left in the save untouched and unread.
 
 local ADDON_NAME, ITCH = ...
 
@@ -59,7 +58,7 @@ end
 
 -- ---------------------------------------------------------------------------
 -- Settings (Store key "titan"; defaults mirror Store.lua's DEFAULTS).
--- Frozen at stored values since 1.0.26 — read, never written here.
+-- Read here; spec written only by SetReadout (1.0.30).
 -- ---------------------------------------------------------------------------
 local function Settings()
     local s = ITCH.Store and ITCH.Store.GetSetting("titan")
@@ -167,6 +166,29 @@ local function RefreshBar()
     ApplyDisplay()
 end
 
+-- Login-timing retries (1.0.30, live catch: bar read "ITCH:" with
+-- blank text while the tooltip — which recomputes on hover — showed
+-- the builds fine). The PLAYER_LOGIN / PLAYER_ENTERING_WORLD reads
+-- can run before the trait data settles; FetchSegment then returns
+-- "" and nothing re-read until TRAIT_CONFIG_UPDATED, so the blank
+-- could sit all session. Delayed re-reads at 2 / 10 / 60 seconds
+-- (the panel's own pre-read already waits 2) cover the settle
+-- window; RefreshBar is idempotent, so a retry that finds the same
+-- segments rewrites the same text. Armed once per entering-world:
+-- zoning re-arms, but retries never stack.
+local retriesArmed = false
+local function ScheduleRefreshRetries()
+    if retriesArmed then return end
+    if not (C_Timer and type(C_Timer.After) == "function") then return end
+    retriesArmed = true
+    C_Timer.After(2, RefreshBar)
+    C_Timer.After(10, RefreshBar)
+    C_Timer.After(60, function()
+        retriesArmed = false
+        RefreshBar()
+    end)
+end
+
 -- ---------------------------------------------------------------------------
 -- Button tooltips (SOP §19, 1.0.26): ONE skeleton, ONE shared
 -- composer, mirrored information block on both buttons. Header is
@@ -180,8 +202,18 @@ end
 local function TooltipLines(clickLines)
     RefreshBar()
     local lines = { ITCH.SHORT .. " " .. ITCH.VERSION }
-    if talentSegment ~= "" then lines[#lines + 1] = talentSegment end
-    if legacySegment ~= "" then
+    -- The readout choice governs the tooltip too (Thaxtin,
+    -- 2026-12-24: "goes for tool tip too"): Off ("neither") drops
+    -- the spec/Legacy information lines on BOTH buttons — this
+    -- composer is shared — leaving header + click lines. The
+    -- segments are already "" under "neither" (FormatSegment), so
+    -- this is belt to that brace: the rule reads here, not only
+    -- in the formatter.
+    local readoutOff = Settings().spec == "neither"
+    if not readoutOff and talentSegment ~= "" then
+        lines[#lines + 1] = talentSegment
+    end
+    if not readoutOff and legacySegment ~= "" then
         lines[#lines + 1] = "Legacy: " .. legacySegment
     end
     for _, line in ipairs(clickLines or {}) do
@@ -195,6 +227,30 @@ end
 -- the mechanism). The prepare function Titan calls at open time:
 -- title, the sole ITCH entry, then Titan's own block.
 -- ---------------------------------------------------------------------------
+-- Bar readout choice (Thaxtin, 2026-12-24: "if your going to put
+-- the numbers you should have an option to do so in right clk
+-- menu", simplified by him to three: "spec with and without
+-- numbers or off"). This unfreezes the Store "titan" spec setting
+-- by his direction; content/show stay as stored. The same choice
+-- governs the tooltip information lines (TooltipLines above).
+-- Titan-only entries: the minimap stays menu-less under the §17
+-- empty-menu exception, as "Open the Legacy tab" already does.
+local READOUT_CHOICES = {
+    { spec = "specsplit", text = "Spec with numbers" },
+    { spec = "spec", text = "Spec without numbers" },
+    { spec = "neither", text = "Off" },
+}
+
+local function SetReadout(spec)
+    local s = ITCH.Store and ITCH.Store.GetSetting("titan")
+    if type(s) ~= "table" then
+        s = { content = "talents", show = "both" }
+    end
+    s.spec = spec
+    if ITCH.Store then ITCH.Store.SetSetting("titan", s) end
+    RefreshBar()
+end
+
 local function PrepareMenu()
     if type(_G.TitanPanelRightClickMenu_AddTitle) == "function" then
         _G.TitanPanelRightClickMenu_AddTitle(ITCH.NAME)
@@ -202,6 +258,21 @@ local function PrepareMenu()
     if type(_G.TitanPanelRightClickMenu_AddCommand) == "function" then
         _G.TitanPanelRightClickMenu_AddCommand("Open the Legacy tab", "legacy",
             function() ITCH.UI.Toggle("legacy") end)
+    end
+    -- Readout ticks through Titan's raw-button route (IDLE/IMOB
+    -- shipped shape): cream entry text, tick on the current
+    -- choice. A stored legacy "numbers" value ticks none of the
+    -- three until the player picks one.
+    if type(_G.TitanPanelRightClickMenu_AddButton) == "function" then
+        local current = Settings().spec
+        for _, choice in ipairs(READOUT_CHOICES) do
+            local info = {}
+            info.text = "|cffebe6d6" .. choice.text .. "|r"
+            info.checked = current == choice.spec
+            local spec = choice.spec
+            info.func = function() SetReadout(spec) end
+            pcall(_G.TitanPanelRightClickMenu_AddButton, info)
+        end
     end
     if type(_G.TitanPanelRightClickMenu_AddControlVars) == "function" then
         _G.TitanPanelRightClickMenu_AddControlVars(ITCH.NAME)
@@ -401,6 +472,7 @@ events:SetScript("OnEvent", function(_, event)
     elseif event == "PLAYER_ENTERING_WORLD" then
         FixTitanPluginListName()
         RefreshBar()
+        ScheduleRefreshRetries()
     elseif event == "TRAIT_CONFIG_UPDATED" then
         RefreshBar()
     end
@@ -418,6 +490,9 @@ ITCH.Titan = {
     OpenTitanMenu = OpenTitanMenu,
     TooltipLines = TooltipLines,
     RefreshBar = RefreshBar,
+    ScheduleRefreshRetries = ScheduleRefreshRetries,
+    SetReadout = SetReadout,
+    ReadoutChoices = READOUT_CHOICES,
     GetFeedObject = function() return feedObject end,
     GetSegments = function() return talentSegment, legacySegment end,
 }

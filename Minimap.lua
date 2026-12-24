@@ -6,9 +6,12 @@
 -- tooltip on the SOP §19 skeleton (1.0.26): header acronym +
 -- version, the mirrored live information block (the shared
 -- composer in Titan.lua — identical on both buttons by
--- construction), then the exact click lines. No right-click
--- line: the button has no menu (SOP §17 empty-menu exception,
--- Jason's ruling 2026-12-20).
+-- construction), then the exact click lines. Right click opens
+-- the same menu the Titan button carries (Thaxtin, 2026-12-24:
+-- "same rt click menu on minimap button" — superseding the §17
+-- empty-menu exception for ITCH): Open the Legacy tab + the
+-- readout ticks, in family menu dress (black background, cream
+-- entries) because this menu is Ideal's own, not Titan-hosted.
 -- Hideable from the window's tick box; /itch is the way back in.
 
 local _, ITCH = ...
@@ -17,6 +20,58 @@ local Minimap = {}
 ITCH.Minimap = Minimap
 
 local button, dragMoved = nil, false
+
+-- Right-click menu entries: the Titan menu's entries, mirrored
+-- (§17). Construction on the peer-proven UIDropDownMenu pattern
+-- (IDLE/IMOB); checked state reads the store at menu-open time
+-- through Titan.lua's Settings, writes go through its SetReadout
+-- so both menus and the bar/tooltip can never disagree.
+local MENU_CREAM = "|cffebe6d6"
+local function AddMenuEntries()
+    local info = UIDropDownMenu_CreateInfo()
+    info.text = MENU_CREAM .. "Open the Legacy tab|r"
+    info.notCheckable = true
+    info.func = function() ITCH.UI.Toggle("legacy") end
+    UIDropDownMenu_AddButton(info)
+    local titan = ITCH.Titan
+    if not (titan and titan.ReadoutChoices and titan.SetReadout) then
+        return
+    end
+    local current = titan.Settings and titan.Settings().spec
+    for _, choice in ipairs(titan.ReadoutChoices) do
+        info = UIDropDownMenu_CreateInfo()
+        info.text = MENU_CREAM .. choice.text .. "|r"
+        info.checked = current == choice.spec
+        local spec = choice.spec
+        info.func = function() titan.SetReadout(spec) end
+        UIDropDownMenu_AddButton(info)
+    end
+end
+Minimap.AddMenuEntries = AddMenuEntries
+
+local minimapMenu
+local function ToggleMenu()
+    if not minimapMenu then
+        minimapMenu = CreateFrame("Frame", "ITCHMinimapMenu",
+            UIParent, "UIDropDownMenuTemplate")
+        UIDropDownMenu_Initialize(minimapMenu, function()
+            AddMenuEntries()
+        end)
+    end
+    ToggleDropDownMenu(1, nil, minimapMenu, button, 0, 0)
+    -- Solid dark background (guarded: the dropdown list frame is
+    -- the client's, dress only if it is there). DropDownList1
+    -- itself carries no BackdropTemplate (UIDropDownListTemplate,
+    -- client source) — its MenuBackdrop child does the painting,
+    -- via TooltipBackdropTemplateMixin:SetBackdropColor. Dressing
+    -- the list frame directly would silently no-op.
+    local list = _G.DropDownList1
+    local backdrop = list and list.MenuBackdrop
+    if backdrop and backdrop.SetBackdropColor then
+        pcall(backdrop.SetBackdropColor, backdrop, 0.04, 0.04, 0.04, 0.97)
+    end
+end
+Minimap.ToggleMenu = ToggleMenu
 
 local function PositionButton()
     if not button then return end
@@ -63,7 +118,7 @@ function Minimap.Create()
     border:SetSize(54, 54)
     border:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
 
-    button:RegisterForClicks("LeftButtonUp")
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:RegisterForDrag("LeftButton")
     button:SetScript("OnDragStart", function(self)
         dragMoved = false
@@ -72,7 +127,12 @@ function Minimap.Create()
     button:SetScript("OnDragStop", function(self)
         self:SetScript("OnUpdate", nil)
     end)
-    button:SetScript("OnClick", function()
+    button:SetScript("OnClick", function(_, clickButton)
+        if clickButton == "RightButton" then
+            GameTooltip:Hide()
+            ToggleMenu()
+            return
+        end
         if dragMoved then
             dragMoved = false
             return
@@ -84,6 +144,7 @@ function Minimap.Create()
         local clickLines = {
             "Left click: toggle panel",
             "Left click and hold: drag",
+            "Right click: Options",
         }
         local lines
         if ITCH.Titan and ITCH.Titan.TooltipLines then
@@ -95,7 +156,8 @@ function Minimap.Create()
         for i, line in ipairs(lines) do
             if i == 1 then
                 GameTooltip:AddLine(line)
-            elseif line == clickLines[1] or line == clickLines[2] then
+            elseif line == clickLines[1] or line == clickLines[2]
+                or line == clickLines[3] then
                 GameTooltip:AddLine(line, 0.7, 0.7, 0.7)
             else
                 GameTooltip:AddLine(line, 1, 1, 1)
