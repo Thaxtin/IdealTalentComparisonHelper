@@ -297,13 +297,14 @@ local function OpenTitanMenu(frame)
     if _G.GameTooltip and _G.GameTooltip.Hide then
         pcall(_G.GameTooltip.Hide, _G.GameTooltip)
     end
-    -- Titan-hosted menu keeps Titan's background (host gap,
-    -- flagged): undo any minimap-menu dress on the shared
-    -- DropDownList1 before Titan paints its own.
-    if ITCH.Minimap and ITCH.Minimap.RestoreMenuBackdrop then
-        ITCH.Minimap.RestoreMenuBackdrop()
-    end
     local ok = pcall(_G.TitanPanelRightClickMenu_Toggle, frame)
+    -- Solid black deliberately (Thaxtin 2026-12-24): our menu
+    -- entries on the family black, same as minimap; dress scoped
+    -- + restored on hide via Minimap's shared route. LDB feed
+    -- kept for other broker bars; one Titan button, no duplicate.
+    if ok and ITCH.Minimap and ITCH.Minimap.DressMenuBackdrop then
+        ITCH.Minimap.DressMenuBackdrop()
+    end
     if not ok then Note("error", "Titan menu toggle failed") end
     return ok
 end

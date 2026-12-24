@@ -801,7 +801,8 @@ function Panel:RenderTree()
     -- Guide overlays for this panel.
     local guideStatus = UI.guideStatus[self.kind]
     local nextNode = nil
-    if guideStatus and guideStatus.ok and self.build.source == "live" then
+    if guideStatus and guideStatus.ok
+        and (self.build.source == "live" or self.isGuideTarget) then
         nextNode = guideStatus.nextNode
     end
     local greyed = {}
@@ -1807,7 +1808,7 @@ function UI.RefreshGuideBar(kind)
     elseif st.nextNode then
         local catalog = (page.left.catalog or page.right.catalog)
         local name = catalog and Model.NodeName(catalog, st.nextNode) or "?"
-        text = text .. " · Next point: " .. name .. " (highlighted on your live tree)."
+        text = text .. " · Next point: " .. name .. " (highlighted in both panels)."
     end
     if kind == "legacy" then
         text = text .. " " .. UI.LegacyPointsLine(page)
@@ -2137,6 +2138,30 @@ end
 function UI.RefreshAll(kind)
     local page = UI.pages[kind]
     if not page then return end
+    -- The guide-target seat is DERIVED here, every refresh, never
+    -- remembered from the lock moment (1.0.32, Thaxtin live: level
+    -- slider at 2 and 60 changed nothing). isGuideTarget used to be
+    -- set only by the Follow/Auto click that locked, so a guide
+    -- locked in an earlier session — restored from the save — had
+    -- no target panel and the slider greyed nothing. The seat is
+    -- the plan panel: the non-live build in front of the player
+    -- (right first, mirroring ToggleGuideFromBar's candidate), or
+    -- the live panel when it is the only build seated. Unlocked:
+    -- no seat, nothing greys.
+    local target = nil
+    if Guide.IsLocked(kind) then
+        if page.right.build and page.right.build.source ~= "live" then
+            target = page.right
+        elseif page.left.build and page.left.build.source ~= "live" then
+            target = page.left
+        elseif page.right.build then
+            target = page.right
+        elseif page.left.build then
+            target = page.left
+        end
+    end
+    page.left.isGuideTarget = target == page.left
+    page.right.isGuideTarget = target == page.right
     UI.RefreshGuide(kind)
     page.left:Refresh()
     page.right:Refresh()
@@ -2601,8 +2626,22 @@ local function BuildPanelPage(kind, withLevel)
     eb:SetSize(180, 24)
     eb:SetPoint("TOPLEFT", pageFrame, "TOPLEFT", PAGE_W - 202, 6)
     eb:SetAutoFocus(false)
+    local clearX = CreateFrame("Button", nil, eb)
+    clearX:SetSize(16, 16)
+    clearX:SetPoint("RIGHT", eb, "RIGHT", -4, 0)
+    local clearLabel = clearX:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    clearLabel:SetPoint("CENTER", clearX, "CENTER", 0, 0)
+    clearLabel:SetText("x")
+    clearX:Hide()
+    clearX:SetScript("OnClick", function()
+        eb:SetText("")
+        eb:SetFocus()
+    end)
+    page.searchClear = clearX
     eb:SetScript("OnTextChanged", function(self)
-        local q = (self:GetText() or ""):lower()
+        local raw = self:GetText() or ""
+        if raw ~= "" then clearX:Show() else clearX:Hide() end
+        local q = raw:lower()
         page.left.searchText = q
         page.right.searchText = q
         page.left:Refresh()
@@ -2803,7 +2842,9 @@ local function FillAbout()
     local page = UI.aboutPage
     local lines = {}
     lines[#lines + 1] = "|cffffd200" .. ITCH.NAME .. " " .. ITCH.VERSION .. "|r"
+    lines[#lines + 1] = ""
     lines[#lines + 1] = "Got Talent? We've got the answers!"
+    lines[#lines + 1] = ""
     lines[#lines + 1] = "Thaxtin, author of the Ideal addons"
     lines[#lines + 1] = ""
     lines[#lines + 1] = "Open with /itch, the minimap button, or the Titan Panel readout."

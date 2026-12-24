@@ -67,6 +67,24 @@ local function RestoreMenuBackdrop()
     end
 end
 Minimap.RestoreMenuBackdrop = RestoreMenuBackdrop
+-- Solid black dress for OUR menus (minimap + Titan-hosted, Thaxtin
+-- 2026-12-24: solid black preferred, deliberate not leaked).
+-- Capture original, restore on hide, so other dropdowns keep theirs.
+local function DressMenuBackdrop()
+    local list = _G.DropDownList1
+    local backdrop = list and list.MenuBackdrop
+    if not (backdrop and backdrop.SetBackdropColor) then return end
+    if not origBackdropColor and backdrop.GetBackdropColor then
+        local ok, r, g, b, a = pcall(backdrop.GetBackdropColor, backdrop)
+        if ok and r then origBackdropColor = { r, g, b, a } end
+    end
+    if list.HookScript and not list.__itchDressHook then
+        list.__itchDressHook = true
+        list:HookScript("OnHide", RestoreMenuBackdrop)
+    end
+    pcall(backdrop.SetBackdropColor, backdrop, 0.04, 0.04, 0.04, 0.97)
+end
+Minimap.DressMenuBackdrop = DressMenuBackdrop
 local function ToggleMenu()
     if not minimapMenu then
         minimapMenu = CreateFrame("Frame", "ITCHMinimapMenu",
@@ -76,25 +94,7 @@ local function ToggleMenu()
         end)
     end
     ToggleDropDownMenu(1, nil, minimapMenu, button, 0, 0)
-    -- Solid dark background (guarded: the dropdown list frame is
-    -- the client's, dress only if it is there). DropDownList1
-    -- itself carries no BackdropTemplate (UIDropDownListTemplate,
-    -- client source) — its MenuBackdrop child does the painting,
-    -- via TooltipBackdropTemplateMixin:SetBackdropColor. Dressing
-    -- the list frame directly would silently no-op.
-    local list = _G.DropDownList1
-    local backdrop = list and list.MenuBackdrop
-    if backdrop and backdrop.SetBackdropColor then
-        if not origBackdropColor and backdrop.GetBackdropColor then
-            local ok, r, g, b, a = pcall(backdrop.GetBackdropColor, backdrop)
-            if ok and r then origBackdropColor = { r, g, b, a } end
-        end
-        if list and list.HookScript and not list.__itchDressHook then
-            list.__itchDressHook = true
-            list:HookScript("OnHide", RestoreMenuBackdrop)
-        end
-        pcall(backdrop.SetBackdropColor, backdrop, 0.04, 0.04, 0.04, 0.97)
-    end
+    DressMenuBackdrop()
 end
 Minimap.ToggleMenu = ToggleMenu
 

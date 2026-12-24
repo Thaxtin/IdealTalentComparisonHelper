@@ -67,6 +67,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.32",
+        lines = {
+            "Run-through fixes: the level slider greys the followed build again, the next-point marker shows in both panels, the search box has a clear X, About spacing evens out, and the Titan menu wears solid black on purpose.",
+        },
+    },
+    {
         version = "1.0.31",
         lines = {
             "Menu dress corrected to the family scheme: gold header, cream entries, our minimap menu solid black — and Titan's menu keeps Titan's own background again.",
