@@ -5,8 +5,8 @@
 ## Version: 1.0.0
 ## IconTexture: Interface\AddOns\IdealTalentComparisonHelper\IdealSeal
 ## SavedVariables: IdealTalentComparisonHelperDB
-## X-Curse-Project-ID:
-## X-Wago-ID:
+## X-Curse-Project-ID: 1902665
+## X-Wago-ID: 96EyLA6g
 
 Core.lua
 Titan.lua

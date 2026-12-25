@@ -1,0 +1,8 @@
+package-as: IdealTalentComparisonHelper
+
+enable-nolib-creation: no
+
+ignore:
+  - .github
+  - .previews
+  - tests
