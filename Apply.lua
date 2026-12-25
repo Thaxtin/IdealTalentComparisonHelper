@@ -111,8 +111,8 @@ end
 function Apply.BodyText(catalog, live, guide, plan, describe)
     local lines = {}
     lines[#lines + 1] = string.format(
-        "You have point%s waiting. Apply %d point%s toward the build you're following?",
-        plan.count == 1 and "" or "s", plan.count,
+        "You have %d point%s waiting. Apply %d point%s toward the build you're following?",
+        plan.count, plan.count == 1 and "" or "s", plan.count,
         plan.count == 1 and "" or "s")
     lines[#lines + 1] = ""
     -- Group by talent (1.0.37): one entry per talent, definition

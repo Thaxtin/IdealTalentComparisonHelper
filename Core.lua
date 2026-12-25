@@ -67,6 +67,12 @@ end
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
     {
+        version = "1.0.38",
+        lines = {
+            "Small wording fix in the Apply offer — it counts your waiting points properly now.",
+        },
+    },
+    {
         version = "1.0.37",
         lines = {
             "The Apply offer reads clean now: one entry per talent with its ranks grouped, definition once, and the popup never grows taller than your talent window.",
