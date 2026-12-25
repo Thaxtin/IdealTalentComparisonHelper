@@ -69,10 +69,7 @@ ITCH.WHATS_NEW = {
     {
         version = "1.0.0",
         lines = {
-            "First release. ITCH shows what a talent build actually does in plain English, under each of two panels, so you can read a build instead of decoding tooltips.",
-            "Compare two builds side by side: the column between the summaries shows exactly what you gain, what you lose, and what changes between them.",
-            "Follow means you pick the target build, and ITCH marks the next point on the way there. Auto means ITCH picks the target for you. Either way, the mark shows in both panels.",
-            "When a point is waiting, open your talent window and ITCH offers to spend it toward your followed build — every point listed and explained first, and nothing spends until you click Apply. Never in combat, never uninvited.",
+            "Published December 25, 2026",
         },
     },
 }
