@@ -101,7 +101,7 @@ Minimap.ToggleMenu = ToggleMenu
 local function PositionButton()
     if not button then return end
     local angle = math.rad(ITCH.Store.GetSetting("minimapAngle") or 135)
-    local radius = (_G.Minimap:GetWidth() / 2) + 10
+    local radius = _G.Minimap:GetWidth() / 2 -- SOP §22: centre ON the ring, no offset
     button:ClearAllPoints()
     button:SetPoint("CENTER", _G.Minimap, "CENTER",
         math.cos(angle) * radius, math.sin(angle) * radius)
@@ -143,6 +143,22 @@ function Minimap.Create()
     border:SetSize(54, 54)
     border:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
 
+    -- Hover highlight on every family button (SOP §22;
+    -- copied: IdealReminderSystem/Minimap.lua).
+    button:SetHighlightTexture(
+        "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+    -- (SOP section 27) Red T badge, T staging identity only
+    -- (copied from IRS Minimap.lua).
+    if ITCH.IsTestBuild and ITCH.IsTestBuild() then
+        local badge = button:CreateFontString(nil,
+            "OVERLAY", "GameFontNormalLarge")
+        badge:SetPoint("BOTTOMRIGHT", button,
+            "BOTTOMRIGHT", 2, -2)
+        badge:SetText("|cffff0000T|r")
+        button.testBadge = badge
+    end
+
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:RegisterForDrag("LeftButton")
     button:SetScript("OnDragStart", function(self)
@@ -175,18 +191,11 @@ function Minimap.Create()
         if ITCH.Titan and ITCH.Titan.TooltipLines then
             lines = ITCH.Titan.TooltipLines(clickLines)
         else
-            lines = { ITCH.SHORT .. " " .. ITCH.VERSION }
-            for _, l in ipairs(clickLines) do lines[#lines + 1] = l end
+            lines = { "|cffffd200" .. ITCH.SHORT .. " " .. ITCH.VERSION .. "|r" }
+            for _, l in ipairs(clickLines) do lines[#lines + 1] = "|cffb3b3b3" .. l .. "|r" end
         end
-        for i, line in ipairs(lines) do
-            if i == 1 then
-                GameTooltip:AddLine(line)
-            elseif line == clickLines[1] or line == clickLines[2]
-                or line == clickLines[3] then
-                GameTooltip:AddLine(line, 0.7, 0.7, 0.7)
-            else
-                GameTooltip:AddLine(line, 1, 1, 1)
-            end
+        for _, line in ipairs(lines) do
+            GameTooltip:AddLine(line)
         end
         GameTooltip:Show()
     end)

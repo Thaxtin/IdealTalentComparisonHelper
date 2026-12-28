@@ -237,9 +237,15 @@ end
 -- Minimap.lua calls this with its own click lines, so the block
 -- is identical by construction.
 -- ---------------------------------------------------------------------------
+-- Embedded colour codes ride inside the shared lines (family
+-- tooltip identity, 2026-12-24): header gold, information cream,
+-- click lines grey -- so tooltipText-string hosts that never call
+-- OnTooltipShow wear the same colours as both buttons.
+local TIP_GOLD, TIP_CREAM, TIP_GREY =
+    "|cffffd200", "|cffebe6d6", "|cffb3b3b3"
 local function TooltipLines(clickLines)
     RefreshBar()
-    local lines = { ITCH.SHORT .. " " .. ITCH.VERSION }
+    local lines = { TIP_GOLD .. ITCH.SHORT .. " " .. ITCH.VERSION .. "|r" }
     -- The readout choice governs the tooltip too (Thaxtin,
     -- 2026-12-24: "goes for tool tip too"): Off ("neither") drops
     -- the spec/Legacy information lines on BOTH buttons — this
@@ -249,13 +255,13 @@ local function TooltipLines(clickLines)
     -- in the formatter.
     local readoutOff = Settings().spec == "neither"
     if not readoutOff and talentSegment ~= "" then
-        lines[#lines + 1] = talentSegment
+        lines[#lines + 1] = TIP_CREAM .. talentSegment .. "|r"
     end
     if not readoutOff and legacySegment ~= "" then
-        lines[#lines + 1] = "Legacy: " .. legacySegment
+        lines[#lines + 1] = TIP_CREAM .. "Legacy: " .. legacySegment .. "|r"
     end
     for _, line in ipairs(clickLines or {}) do
-        lines[#lines + 1] = line
+        lines[#lines + 1] = TIP_GREY .. line .. "|r"
     end
     return lines
 end
@@ -464,15 +470,8 @@ local function RegisterBrokerFeed()
                 "Left click: toggle panel",
                 "Right click: Options",
             })
-            for i, line in ipairs(lines) do
-                if i == 1 then
-                    tooltip:AddLine(line)
-                elseif line == "Left click: toggle panel"
-                    or line == "Right click: Options" then
-                    tooltip:AddLine(line, 0.7, 0.7, 0.7)
-                else
-                    tooltip:AddLine(line, 1, 1, 1)
-                end
+            for _, line in ipairs(lines) do
+                tooltip:AddLine(line)
             end
         end,
     })
@@ -498,6 +497,19 @@ local function FixTitanPluginListName()
     button.registry.menuText = ITCH.NAME
     button.registry.menuText_NC = ITCH.NAME
     button.registry.menuTextFunction = PrepareMenu
+    -- (SOP section 27) Red T badge on the Titan icon, T
+    -- staging identity only (copied from IRS Titan.lua);
+    -- once only, this fix can run again.
+    if ITCH.IsTestBuild and ITCH.IsTestBuild()
+            and not button.testBadge
+            and type(button.CreateFontString) == "function" then
+        local badge = button:CreateFontString(nil,
+            "OVERLAY", "GameFontNormalLarge")
+        badge:SetPoint("BOTTOMLEFT", button,
+            "BOTTOMLEFT", 10, -2)
+        badge:SetText("|cffff0000T|r")
+        button.testBadge = badge
+    end
 end
 
 -- ---------------------------------------------------------------------------

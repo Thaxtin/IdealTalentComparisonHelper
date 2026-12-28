@@ -36,6 +36,16 @@ end
 
 ITCH.VERSION = ReadTocVersion() or "unknown"
 
+-- Test-build tell (SOP section 27), copied from IRS Core.lua:
+-- active only in T staging identity (version -T or T-prefixed
+-- addon name). Publish drops both, marker goes dark.
+function ITCH.IsTestBuild()
+    return (type(ITCH.VERSION) == "string"
+            and ITCH.VERSION:sub(-2) == "-T")
+        or (type(ADDON_NAME) == "string"
+            and ADDON_NAME:sub(1, 1) == "T")
+end
+
 -- ---------------------------------------------------------------------------
 -- Chat output. House convention for test builds: when a chat frame named
 -- "Test" exists, ITCH's own chat lines go there so they stay readable
@@ -66,6 +76,14 @@ end
 -- 2026-12-21 evening; the update line was deleted in 1.0.26).
 -- ---------------------------------------------------------------------------
 ITCH.WHATS_NEW = {
+    {
+        version = "1.0.1",
+        lines = {
+            "Talent and Legacy tooltips now explain every talent, pointed or not, with what the next rank gives.",
+            "About page addresses are now click-to-copy gold boxes, and the family list is current.",
+            "Search reads descriptions too: type what a talent does — mana, threat, rested — and every talent whose effect mentions it lights up, not just ones with the word in their name.",
+        },
+    },
     {
         version = "1.0.0",
         lines = {
@@ -120,6 +138,11 @@ events:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         ITCH.Store.Init()
     elseif event == "PLAYER_LOGIN" then
+        if ITCH.IsTestBuild() and DEFAULT_CHAT_FRAME then
+            DEFAULT_CHAT_FRAME:AddMessage(
+                "|cffffd200TEST BUILD RUNNING: ITCH "
+                .. ITCH.VERSION .. "|r")
+        end
         CheckWhatsNew()
         if ITCH.Minimap then ITCH.Minimap.ApplyVisibility() end
     end
