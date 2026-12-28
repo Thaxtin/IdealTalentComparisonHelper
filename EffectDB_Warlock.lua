@@ -61,7 +61,7 @@ ITCH.EffectDB.RegisterTalents("WARLOCK", {
     { text = "Increases the critical effect chance of your Shadow spells by %d%%.", values = { [1] = { 1 }, [2] = { 2 }, [3] = { 3 }, [4] = { 4 }, [5] = { 5 } } },
 } },
 ["Nightfall"] = { maxRank = 2, source = AB, confidence = "confirmed", build = 71139, effects = {
-    { text = "Your Corruption, Drain Soul, Drain Life, and Wrack spells have a %d%% chance to cause you to enter a Shadow Trance after damaging the opponent. The Shadow Trance reduces the casting time of your next Shadow Bolt spell by 100%.", values = { [1] = { 2 }, [2] = { 4 } } },
+    { text = "Your Corruption, Drain Soul, Drain Life, and Wrack spells have a %d%% chance to cause you to enter a Shadow Trance after damaging the opponent. The Shadow Trance reduces the casting time of your next Shadow Bolt spell by 100%%.", values = { [1] = { 2 }, [2] = { 4 } } },
 } },
 ["Curse of Exhaustion"] = { maxRank = 1, source = AB, confidence = "confirmed", build = 71139, effects = {
     { text = "Gain Curse of Exhaustion: reduces the target's movement speed by 30% for 12 sec. Only one Curse per Warlock can be active on any one target. (8% of base mana, 30 yd range, instant)" },
@@ -131,7 +131,7 @@ ITCH.EffectDB.RegisterTalents("WARLOCK", {
 } },
 ["Decimation"] = { maxRank = 2, source = AB, confidence = "confirmed", build = 71139, effects = {
     { text = "Reduces the cooldown of your Soul Fire spell by %d%%.", values = { [1] = { 45 }, [2] = { 90 } } },
-    { text = "When you cast Shadow Bolt or Searing Pain on an enemy below 35% health, they deal %d%% increased damage, and for the next 10 sec your Soul Fire spell has its cast time reduced by %d%% and costs no Soul Shards.", values = { [1] = { 3, 20 }, [2] = { 6, 40 } } },
+    { text = "When you cast Shadow Bolt or Searing Pain on an enemy below 35%% health, they deal %d%% increased damage, and for the next 10 sec your Soul Fire spell has its cast time reduced by %d%% and costs no Soul Shards.", values = { [1] = { 3, 20 }, [2] = { 6, 40 } } },
 } },
 ["Fel Domination"] = { maxRank = 1, source = AB, confidence = "confirmed", build = 71139, effects = {
     { text = "Gain Fel Domination: your next Imp, Voidwalker, Succubus, Incubus, or Felhunter Summon spell has its casting time reduced by 5.5 sec and its Mana cost reduced by 50%. (Instant, 5 min cooldown)" },
@@ -182,7 +182,7 @@ ITCH.EffectDB.RegisterTalents("WARLOCK", {
 ["Aftermath"] = { maxRank = 5, source = AB, confidence = "confirmed", build = 71139,
     rankConfidence = { [1] = "live-verified (71309)", [2] = "two-source-web", [3] = "two-source-web", [4] = "two-source-web" }, effects = {
     { text = "Increases the initial damage of your Immolate spell by %d%%.", values = { [1] = { 10 }, [2] = { 20 }, [3] = { 30 }, [4] = { 40 }, [5] = { 50 } } },
-    { text = "Your Conflagrate spell has a %d%% chance to Daze the target, reducing their movement speed by 50% for 5 sec.", values = { [1] = { 20 }, [2] = { 40 }, [3] = { 60 }, [4] = { 80 }, [5] = { 100 } } },
+    { text = "Your Conflagrate spell has a %d%% chance to Daze the target, reducing their movement speed by 50%% for 5 sec.", values = { [1] = { 20 }, [2] = { 40 }, [3] = { 60 }, [4] = { 80 }, [5] = { 100 } } },
 } },
 ["Molten Skin"] = { maxRank = 5, source = AB, confidence = "confirmed", build = 71139, effects = {
     { text = "Reduces all damage taken by %d%%.", values = { [1] = { 2 }, [2] = { 4 }, [3] = { 6 }, [4] = { 8 }, [5] = { 10 } } },

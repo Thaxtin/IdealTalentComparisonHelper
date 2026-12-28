@@ -205,6 +205,8 @@ local function ResolveEntryDisplay(entry, def)
     entry.name = PlainString(def.overrideName, "talent name")
         or PlainString(def.name, "talent name")
     entry.icon = PlainValue(def.overrideIcon, "talent icon")
+    entry.overrideDescription = PlainString(
+        def.overrideDescription, "talent description")
     local spellID = entry.spellID
     if not spellID then return end
     if not entry.name then

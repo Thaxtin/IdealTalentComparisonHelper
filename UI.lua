@@ -21,6 +21,7 @@ local Summary = ITCH.Summary
 local Guide = ITCH.Guide
 local Store = ITCH.Store
 local IE = ITCH.ImportExport
+local DB = ITCH.EffectDB
 
 local UI = {}
 ITCH.UI = UI
@@ -30,6 +31,137 @@ ITCH.UI = UI
 local function Note(kind, detail)
     local L = ITCH.Log
     if L then L.Note(kind, detail) end
+end
+
+
+-- Search text (1.0.1): a tile matches on its name OR its
+-- description. Catalogued effect text where a row exists
+-- (every rank rendered, so numbers search too); otherwise the
+-- game's own spell description through the same guarded route
+-- Apply uses (pcall + secret check), cached per spellID on
+-- success only so unloaded spell data can fill in on a later
+-- refresh. Legacy perks take the same path through the legacy
+-- table. Choice nodes match on any of their entries.
+local spellDescCache = {}
+local spellDescRequested = {}
+local function CleanDescText(text)
+    if type(text) ~= "string" or text == "" then return nil end
+    if type(issecretvalue) == "function" and issecretvalue(text) then
+        return nil
+    end
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        :gsub("|T.-|t", "")
+    if text == "" then return nil end
+    return text
+end
+-- Ask the client to load a spell's data before anyone hovers
+-- (live catch 2026-12-28, Legacy first hover): GetSpellDescription
+-- answers nil until the spell data lands, so a description first
+-- fetched ON hover shows on the second hover, not the first.
+-- Peer shape: ForeverSkin Talents.lua RequestText (request once,
+-- SPELL_DATA_LOAD_RESULT answers); client SpellDocumentation:
+-- "Listen for SPELL_DATA_LOAD_RESULT to be notified when load is
+-- finished".
+local function RequestSpellData(spellID)
+    if not spellID or spellDescRequested[spellID] then return end
+    local ns = _G.C_Spell
+    if type(ns) ~= "table" then return end
+    if type(ns.IsSpellDataCached) == "function" then
+        local ok, cached = pcall(ns.IsSpellDataCached, spellID)
+        if ok and cached then return end
+    end
+    if type(ns.RequestLoadSpellData) == "function" then
+        spellDescRequested[spellID] = true
+        pcall(ns.RequestLoadSpellData, spellID)
+    end
+end
+local function GameDescription(entry)
+    if not entry then return nil end
+    -- The definition's own override text first (peer chain,
+    -- ForeverSkin Data.Description: trait description, then
+    -- overrideDescription, then the spell's): a talent whose
+    -- spell carries no description of its own (Nightfall live
+    -- catch 2026-12-28) still explains itself.
+    local override = CleanDescText(entry.overrideDescription)
+    if override then return override end
+    if not entry.spellID then return nil end
+    local cached = spellDescCache[entry.spellID]
+    if cached then return cached end
+    local ns = _G.C_Spell
+    local fn = type(ns) == "table" and ns.GetSpellDescription or nil
+    if type(fn) ~= "function" then return nil end
+    local ok, text = pcall(fn, entry.spellID)
+    text = ok and CleanDescText(text) or nil
+    if text then
+        spellDescCache[entry.spellID] = text
+        return text
+    end
+    RequestSpellData(entry.spellID)
+    return nil
+end
+-- The game's trait text for an entry at a rank, guarded like
+-- every other read. Peer: ForeverSkin Data.Description leads
+-- with C_Traits.GetTraitDescription(entryID, rank).
+local function TraitDescription(entry, rank)
+    if not entry or not entry.entryID then return nil end
+    local ns = _G.C_Traits
+    local fn = type(ns) == "table" and ns.GetTraitDescription or nil
+    if type(fn) ~= "function" then return nil end
+    local ok, text = pcall(fn, entry.entryID, rank or 1)
+    return ok and CleanDescText(text) or nil
+end
+-- Prewarm every entry's description + spell data when a tree
+-- renders, so the FIRST hover already has its text (Legacy
+-- live catch 2026-12-28). Cache hits make repeats free;
+-- RequestSpellData fires once per spell.
+function UI.PrewarmDescriptions(catalog)
+    if not catalog or not catalog.nodes then return end
+    for _, node in pairs(catalog.nodes) do
+        for _, entry in ipairs(node.entries or {}) do
+            GameDescription(entry)
+            if entry.spellID and not entry.icon then
+                RequestSpellData(entry.spellID)
+            end
+        end
+    end
+end
+
+local function EntrySearchText(catalog, entry)
+    local parts = {}
+    if entry.name then parts[#parts + 1] = entry.name end
+    local row = DB and DB.Lookup(catalog and catalog.kind,
+        catalog and catalog.classFile, entry.name)
+    if row then
+        for _, effect in ipairs(row.effects or {}) do
+            if effect.perRankText then
+                for _, text in pairs(effect.perRankText) do
+                    parts[#parts + 1] = text
+                end
+            elseif effect.values then
+                for rank in pairs(effect.values) do
+                    local text = Summary.RenderEffect(effect, rank)
+                    if text then parts[#parts + 1] = text end
+                end
+            elseif effect.text then
+                parts[#parts + 1] = effect.text
+            end
+        end
+    else
+        local desc = GameDescription(entry)
+        if desc then parts[#parts + 1] = desc end
+    end
+    return table.concat(parts, "\n"):lower()
+end
+
+function UI.SearchMatches(catalog, node, query)
+    if not query or query == "" or not node then return false end
+    local q = query:lower()
+    for _, entry in ipairs(node.entries or {}) do
+        if EntrySearchText(catalog, entry):find(q, 1, true) then
+            return true
+        end
+    end
+    return false
 end
 
 local WIN_W, WIN_H = 1380, 870
@@ -664,6 +796,7 @@ local CELL_W, CELL_H = 48, 48
 -- never set — is untouched.)
 local TIP_W, TIP_PAD = 260, 10
 local nodeTip, nodeTipUnderlay = nil, nil
+local shownTip = nil -- { anchor, panel, node } while a tile tip stands
 local nodeTipText = {} -- pooled FontStrings, one per line
 
 local function BuildNodeTip()
@@ -702,6 +835,7 @@ local function BuildNodeTip()
 end
 
 function UI.HideNodeTip()
+    shownTip = nil
     if nodeTip then nodeTip:Hide() end
     if nodeTipUnderlay then nodeTipUnderlay:Hide() end
 end
@@ -752,8 +886,9 @@ function UI.ShowTipLines(anchor, lines)
     tip:Show()
 end
 
-local function TileTooltip(panel, node)
-    return function(self)
+-- Tooltip lines for one tile, composed apart from showing them
+-- so the suite can pin the words (S44).
+function UI.TileTooltipLines(panel, node)
         local build = panel.build
         local pick = build and build.nodes[node.ID]
         local rank = pick and pick.rank or 0
@@ -769,11 +904,133 @@ local function TileTooltip(panel, node)
             GOLD[1], GOLD[2], GOLD[3] }
         lines[#lines + 1] = { string.format("Rank %d/%d", rank,
             (entry and entry.maxRanks) or node.maxRanks or 0), 1, 1, 1 }
-        if build and rank > 0 then
-            local one = Model.NewBuild("x", "sandbox")
-            one.nodes[node.ID] = { entry = pick.entry, rank = rank }
-            for _, line in ipairs(Summary.BuildLines(panel.catalog, one)) do
-                lines[#lines + 1] = { Summary.DisplayText(line),
+        -- Description at EVERY rank (live catch 2026-12-28):
+        -- a 0-rank talent showed name+rank only, exactly when
+        -- the player needs it explained. Current effect when
+        -- pointed, next-rank effect when a next rank exists
+        -- (rank 0 shows rank 1). Uncatalogued stays honest
+        -- via Summary's own line.
+        -- Icon retry at hover time (Nightfall live catch
+        -- 2026-12-28): an icon unread at catalog time because
+        -- the spell data had not landed fills in here once it
+        -- has, instead of staying missing for the session.
+        if entry and not entry.icon and entry.spellID then
+            local ns = _G.C_Spell
+            if type(ns) == "table"
+                and type(ns.GetSpellTexture) == "function" then
+                local ok, tex = pcall(ns.GetSpellTexture,
+                    entry.spellID)
+                if ok and tex and not (type(issecretvalue)
+                        == "function" and issecretvalue(tex)) then
+                    entry.icon = tex
+                end
+            end
+            if not entry.icon then
+                RequestSpellData(entry.spellID)
+            end
+        end
+        if build then
+            local maxR = (entry and entry.maxRanks)
+                or node.maxRanks or 0
+            -- Never zero description lines (Nightfall live
+            -- catch 2026-12-28: name+rank only, no icon, no
+            -- description): a maxRanks read as 0, or a rank
+            -- past it, must not silence the tooltip. The
+            -- catalogue row's own maxRank is the next witness.
+            if maxR < 1 then
+                local row = DB and DB.Lookup(
+                    panel.catalog and panel.catalog.kind,
+                    panel.catalog and panel.catalog.classFile,
+                    entry and entry.name)
+                maxR = (row and row.maxRank) or math.max(rank, 1)
+            end
+            local descLines = 0
+            local function effectLines(atRank, prefix)
+                atRank = math.max(1, math.min(atRank, maxR))
+                local one = Model.NewBuild("x", "sandbox")
+                -- entryID, not ID (live catch 2026-12-28): entries
+                -- carry entryID everywhere (Adapter/Model); reading
+                -- entry.ID gave nil for unpicked nodes, so their
+                -- lines lost the entry -- and its icon -- while
+                -- picked talents kept theirs. Icons on some lines,
+                -- none on others, was this one field name.
+                one.nodes[node.ID] = {
+                    entry = (pick and pick.entry)
+                        or (entry and entry.entryID),
+                    rank = atRank }
+                -- ONE description line per rank (live catch
+                -- 2026-12-28): a multi-effect talent (Improved
+                -- Imp: Firebolt + Fire Shield) rendered one
+                -- repeated-name line per effect, reading as a
+                -- duplicated description -- several talents do
+                -- this. Summary.BuildLines stays one record per
+                -- effect (the summary band wants that); the
+                -- tooltip joins this rank's effect bodies into
+                -- a single line, name and icon once, identical
+                -- bodies deduped. 0 rank therefore shows one
+                -- line; pointed shows current + Next rank, each
+                -- one line, distinct where the numbers move.
+                local bodies, seen, lineName = {}, {}, nil
+                for _, line in ipairs(
+                        Summary.BuildLines(panel.catalog, one)) do
+                    -- Uncatalogued (nearly every Legacy perk --
+                    -- only Well Rested is catalogued) falls back
+                    -- to the game's own spell description, the
+                    -- same guarded route search uses
+                    -- (GameDescription above; Apply's
+                    -- DefaultDescribe shape). The honest
+                    -- not-yet-catalogued line stands only when
+                    -- the game gives no description either.
+                    local body = line.body or line.text
+                    if line.kind == "uncatalogued" then
+                        local desc = TraitDescription(entry, atRank)
+                            or GameDescription(entry)
+                        if desc then body = desc end
+                    end
+                    body = body:gsub("^%s+", "")
+                    if body ~= "" and not seen[body] then
+                        seen[body] = true
+                        bodies[#bodies + 1] = body
+                    end
+                    lineName = lineName or line.name
+                end
+                if #bodies > 0 then
+                    -- One layout every line (desk call
+                    -- 2026-12-28): icon first where the spell
+                    -- icon is known, then any Next-rank prefix,
+                    -- gold name, effect -- summary style. Icon
+                    -- unknown: no icon, same layout otherwise.
+                    local esc = entry
+                        and Summary.IconEscape(entry.icon)
+                    descLines = descLines + 1
+                    lines[#lines + 1] = {
+                        (esc and (esc .. " ") or "") .. prefix
+                        .. "|cffffd200" .. (lineName or "")
+                        .. "|r " .. table.concat(bodies, " "),
+                        CREAM[1], CREAM[2], CREAM[3] }
+                end
+            end
+            if rank > 0 then effectLines(rank, "") end
+            if rank < maxR then
+                effectLines(rank + 1,
+                    rank > 0 and "Next rank: " or "")
+            end
+            if descLines == 0 then
+                -- BuildLines gave nothing (entry unreadable to
+                -- the summary): the tooltip still explains
+                -- itself -- trait text, game text, or the
+                -- honest line -- icon first, same layout.
+                local desc = TraitDescription(entry,
+                        math.max(rank, 1))
+                    or GameDescription(entry)
+                    or "effect not yet catalogued."
+                local esc = entry
+                    and Summary.IconEscape(entry.icon)
+                lines[#lines + 1] = {
+                    (esc and (esc .. " ") or "")
+                    .. "|cffffd200"
+                    .. ((entry and entry.name) or "Talent")
+                    .. "|r " .. desc,
                     CREAM[1], CREAM[2], CREAM[3] }
             end
         end
@@ -783,9 +1040,35 @@ local function TileTooltip(panel, node)
                 lines[#lines + 1] = { "Shift-click: switch the choice", 0.7, 0.7, 0.7 }
             end
         end
-        UI.ShowTipLines(self, lines)
+        return lines
+end
+
+local function TileTooltip(panel, node)
+    return function(self)
+        shownTip = { anchor = self, panel = panel, node = node }
+        UI.ShowTipLines(self, UI.TileTooltipLines(panel, node))
     end
 end
+-- Spell data landing under a standing tooltip rebuilds it in
+-- place (Legacy first-hover catch): the text that arrived
+-- late joins the hover already on screen, no hover-off/on.
+local spellLoadEvents = CreateFrame("Frame")
+pcall(function()
+    spellLoadEvents:RegisterEvent("SPELL_DATA_LOAD_RESULT")
+end)
+spellLoadEvents:SetScript("OnEvent", function(_, _, spellID)
+    if not shownTip or not nodeTip or not nodeTip:IsShown() then
+        return
+    end
+    local node = shownTip.node
+    for _, entry in ipairs(node.entries or {}) do
+        if entry.spellID == spellID then
+            UI.ShowTipLines(shownTip.anchor,
+                UI.TileTooltipLines(shownTip.panel, node))
+            return
+        end
+    end
+end)
 
 function Panel:RenderTree()
     local region = self.treeRegion
@@ -797,6 +1080,7 @@ function Panel:RenderTree()
     self.edgeTextures = {}
     if not self.catalog or not self.build then return end
     local catalog, build = self.catalog, self.build
+    UI.PrewarmDescriptions(catalog)
 
     -- Guide overlays for this panel.
     local guideStatus = UI.guideStatus[self.kind]
@@ -1214,10 +1498,7 @@ function Panel:UpdateTile(node)
     -- working during a search, on a matching tile and a
     -- dimmed one alike.
     local q = self.searchText
-    local match = false
-    if q and q ~= "" and entry and entry.name then
-        match = entry.name:lower():find(q, 1, true) ~= nil
-    end
+    local match = UI.SearchMatches(self.catalog, node, q)
     if match then
         tile:SetAlpha(1)
         tile.searchBadge:Show()
@@ -1750,9 +2031,56 @@ function UI.RefreshGuide(kind)
     end
     if not livePanel or not livePanel.catalog then
         UI.guideStatus[kind] = nil
+        if kind == "talents" then UI.RefreshSubtitle() end
         return
     end
     UI.guideStatus[kind] = Guide.Status(kind, livePanel.catalog, livePanel.build)
+    if kind == "talents" then UI.RefreshSubtitle() end
+end
+
+-- Functional subtitle (Thaxtin ruling 2026-12-26: subtitle under
+-- title ALL functional): live spec split, follow state, next
+-- point. Reads the talents page live panel + guide status; before
+-- the page loads it states the follow state alone, never a pitch.
+function UI.RefreshSubtitle()
+    if not UI.subtitleLabel then return end
+    local parts = {}
+    local page = UI.pages and UI.pages.talents
+    local livePanel = nil
+    if page then
+        for _, p in ipairs({ page.left, page.right }) do
+            if p.build and p.build.source == "live" then
+                livePanel = p break
+            end
+        end
+    end
+    if livePanel and livePanel.catalog
+            and Model.PointsPlaced(livePanel.build) > 0 then
+        local split, names = Model.Split(livePanel.build, livePanel.catalog)
+        local bestGi, best, digits = 1, -1, {}
+        for gi in ipairs(livePanel.catalog.groups) do
+            digits[#digits + 1] = tostring(split[gi])
+            if split[gi] > best then best, bestGi = split[gi], gi end
+        end
+        parts[#parts + 1] = (names[bestGi] or "") .. " " ..
+            table.concat(digits, "/")
+    end
+    if Guide.IsLocked("talents") then
+        local desc = (Store.GetGuide("talents") or {}).sourceDesc or "a build"
+        local st = UI.guideStatus and UI.guideStatus.talents
+        local follow = "Following: " .. desc
+        if st and st.complete then
+            follow = follow .. " · complete"
+        elseif st and st.nextNode and page then
+            local catalog = page.left.catalog or page.right.catalog
+            local name = catalog and Model.NodeName(catalog, st.nextNode)
+            if name then follow = follow .. " · Next point: " .. name end
+        end
+        parts[#parts + 1] = follow
+    else
+        parts[#parts + 1] = "Not following a build"
+    end
+    UI.subtitleLabel:SetText(table.concat(parts, " · "))
 end
 
 function UI.RefreshGuideBar(kind)
@@ -2733,25 +3061,86 @@ local function BuildTextPage(name)
     return { frame = pageFrame, box = box }
 end
 
--- About (SOP §9 shape + the 2026-12-22 one-liner rule, 1.0.26):
--- nothing on the page describes the addon itself. Top to bottom:
--- heading (full name + .toc version, gold); the settled one-liner
--- directly under the title, in About itself, not the banner;
--- "Thaxtin, author of the Ideal addons"; the open line (the
--- family skeleton, slots filled); the MIT line; "Other Ideal
--- addons:" (gold) with the author address as copyable text under
--- it; the published five, copied verbatim from SOP §9 (the only
--- source — names gold |cffffd200, descriptions cream); the
--- What's New pointer at the foot. The merged CurseForge pointer
--- and ITCH's own address join at publish only — unpublished, the
--- open line stands alone, no pointer with no address behind it.
--- Construction: the single scroll-text block is CARRIED this
--- build, with blank-line gaps between blocks (builder's stated
--- choice per FIX-1026 item 7 — re-blocking into separate wrapped
--- labels is deferred, not drifted into; the scroll reset to top
--- on show stands in UI.ShowPage, §9's gate point). Family lines
--- re-checked against §9 this build: IRS no longer opens
--- "Lightweight", IGOLD carries "Goblin-grade accounting."
+-- About (SOP §9 shape, conformance 1.0.1): nothing on the page
+-- describes the addon itself. Top to bottom: heading (full name +
+-- .toc version, gold); the settled one-liner directly under the
+-- title; "Thaxtin, author of the Ideal addons"; the open line;
+-- the merged CurseForge pointer with ITCH's own address in a
+-- gold-box field; the MIT line; "Other Ideal addons:" (gold)
+-- with the author address in a gold-box field; the published
+-- family list copied verbatim from SOP §9 master order (names
+-- gold |cffffd200, descriptions cream); the What's New pointer.
+-- Gold-box construction copied: IdealReminderSystem/Options.lua
+-- MakeCopyField (SOP §9, live-proven IGOLD 1.1.2-T) -- Backdrop-
+-- Template EditBox, WHITE8X8, dark face, gold border, pale-gold
+-- text, OnEditFocusGained + OnMouseUp HighlightText, OnTextChanged
+-- snap-back lock, focus-loss restore, Escape clears focus.
+local ABOUT_CF_URL =
+    "https://www.curseforge.com/wow/addons/ideal-talent-comparison-helper"
+local ABOUT_AUTHOR_URL =
+    "https://www.curseforge.com/members/IdealThaxtin"
+local ABOUT_FAMILY = {
+    { "Ideal Reminder System (IRS)",
+      "Buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type." },
+    { "Ideal Dungeon Level Explorer (IDLE)",
+      "dungeon timing at a glance: the level you can pick up ALL of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye)." },
+    { "Ideal Monster Observation Bank (IMOB)",
+      "Quietly learns the truth about WoW Forever mobs — what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips." },
+    { "Ideal Gold Overview, Live Display (IGOLD)",
+      "Goblin-grade accounting. Today's net, yesterday, this week and this month, every character's balance and the all-characters total." },
+    { "Ideal One-Click Purveyor, Evaluator & Net (IOPEN)",
+      "Shows whether the profession items in your bags are worth more disenchanted or sold — labelled prices on every bag tooltip, and one click to process them." },
+    { "Ideal Detailed Analysis & Threat Analyzer (IDATA)",
+      "Damage, threat and loot-roll meters, with threat on every nameplate." },
+    { "Ideal Echoed Chat History, On Return (IECHO)",
+      "Restores your chat history in the chat window after a reload or relog — in colour, with a gold divider marking where restored lines end and live chat begins." },
+}
+UI.ABOUT_FAMILY = ABOUT_FAMILY
+UI.ABOUT_CF_URL = ABOUT_CF_URL
+UI.ABOUT_AUTHOR_URL = ABOUT_AUTHOR_URL
+
+local function MakeCopyField(parent, text, x, y, w)
+    local e = CreateFrame("EditBox", nil, parent, "BackdropTemplate")
+    e:SetSize(w, 20)
+    e:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    e:SetAutoFocus(false)
+    e:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1,
+    })
+    e:SetBackdropColor(0.05, 0.04, 0.03, 1)
+    e:SetBackdropBorderColor(0.85, 0.65, 0.25, 1)
+    e:SetFontObject("GameFontNormal")
+    e:SetTextColor(1, 0.87, 0.60)
+    e:SetTextInsets(6, 6, 0, 0)
+    e:SetText(text)
+    e:SetCursorPosition(0)
+    e:SetScript("OnEditFocusGained", function(self)
+        self:HighlightText()
+    end)
+    e:SetScript("OnMouseUp", function(self)
+        self:HighlightText()
+    end)
+    e:SetScript("OnEscapePressed", function(self)
+        self:ClearFocus()
+    end)
+    e:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus()
+    end)
+    e:SetScript("OnEditFocusLost", function(self)
+        self:SetText(text)
+        self:SetCursorPosition(0)
+    end)
+    e:SetScript("OnTextChanged", function(self, userInput)
+        if userInput and self:GetText() ~= text then
+            self:SetText(text)
+            self:HighlightText()
+        end
+    end)
+    return e
+end
+UI.MakeCopyField = MakeCopyField
+
 local function FillAbout()
     local page = UI.aboutPage
     local lines = {}
@@ -2763,19 +3152,65 @@ local function FillAbout()
     lines[#lines + 1] = ""
     lines[#lines + 1] = "Open with /itch, the minimap button, or the Titan Panel readout."
     lines[#lines + 1] = ""
+    lines[#lines + 1] = "For full instructions, questions, or to report a problem, see this addon's page on CurseForge:"
+    lines[#lines + 1] = ABOUT_CF_URL
+    lines[#lines + 1] = ""
     lines[#lines + 1] = "MIT License — Copyright (c) 2026 Thaxtin"
     lines[#lines + 1] = ""
     lines[#lines + 1] = "|cffffd200Other Ideal addons:|r"
-    lines[#lines + 1] = "https://www.curseforge.com/members/IdealThaxtin"
-    lines[#lines + 1] = "|cffffd200Ideal Reminder System (IRS)|r — Buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type."
-    lines[#lines + 1] = "|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing at a glance: the level you can pick up ALL of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye)."
-    lines[#lines + 1] = "|cffffd200Ideal Monster Observation Bank (IMOB)|r — Quietly learns the truth about WoW Forever mobs — what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips."
-    lines[#lines + 1] = "|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Goblin-grade accounting. Today's net, yesterday, this week and this month, every character's balance and the all-characters total."
-    lines[#lines + 1] = "|cffffd200Ideal One-Click Purveyor, Evaluator & Net (IOPEN)|r — Shows whether the profession items in your bags are worth more disenchanted or sold — labelled prices on every bag tooltip, and one click to process them."
+    lines[#lines + 1] = ABOUT_AUTHOR_URL
+    for _, entry in ipairs(ABOUT_FAMILY) do
+        lines[#lines + 1] = "|cffffd200" .. entry[1] .. "|r — " .. entry[2]
+    end
     lines[#lines + 1] = ""
     lines[#lines + 1] = "What changed in each build: see the What's New tab."
-    SetScrollText(page.box, lines)
     UI.aboutLines = lines
+    -- The scroll-text FontString carries the same words as a
+    -- record (suite/gate read it); flow labels render them.
+    page.box.text:SetText(table.concat(lines, "\n"))
+    page.box.text:Hide()
+    if page.built then return end
+    page.built = true
+    -- Flow layout inside the scroll content (IRS About shape):
+    -- wrapped labels and the two gold boxes stack by measured
+    -- height; the scroll child grows to fit.
+    local content = page.box.content
+    local w = page.box.w - 22
+    local y = 0
+    local function flowLabel(text, gold, gap)
+        local fs = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        fs:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
+        fs:SetWidth(w)
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(true)
+        if gold then fs:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+        else fs:SetTextColor(CREAM[1], CREAM[2], CREAM[3]) end
+        fs:SetText(text)
+        local h = fs:GetStringHeight()
+        if type(h) ~= "number" or h <= 0 then h = 14 end
+        y = y - h - (gap or 12)
+        return fs
+    end
+    flowLabel(ITCH.NAME .. " " .. ITCH.VERSION, true)
+    flowLabel("Got Talent? We've got the answers!")
+    flowLabel("Thaxtin, author of the Ideal addons")
+    flowLabel("Open with /itch, the minimap button, or the Titan Panel readout.")
+    flowLabel("For full instructions, questions, or to report a problem, see this addon's page on CurseForge:", false, 6)
+    page.cfField = MakeCopyField(content, ABOUT_CF_URL, 0, y, w)
+    y = y - 20 - 12
+    flowLabel("MIT License — Copyright (c) 2026 Thaxtin")
+    flowLabel("Other Ideal addons:", true, 6)
+    page.authorField = MakeCopyField(content, ABOUT_AUTHOR_URL, 0, y, w)
+    y = y - 20 - 12
+    for _, entry in ipairs(ABOUT_FAMILY) do
+        flowLabel("|cffffd200" .. entry[1] .. "|r — " .. entry[2], false, 8)
+    end
+    flowLabel("What changed in each build: see the What's New tab.")
+    page.box.content:SetSize(page.box.w - 18, -y)
+    if page.box.scroll.UpdateScrollChildRect then
+        page.box.scroll:UpdateScrollChildRect()
+    end
+    UpdateScrollBar(page.box)
 end
 
 local function FillWhatsNew()
@@ -3013,18 +3448,15 @@ function UI.Build()
     title:SetTextColor(0.83, 0.69, 0.22) -- metallic gold (SOP §5)
     UI.titleLabel = title
 
-    -- Subtitle slot (SOP §5, settled with Thaxtin 2026-12-22
-    -- evening): EMPTY. The title stands on the plate with name
-    -- and version alone; the slot may hold only a functional
-    -- fact line, and ITCH carries none (its honesty is per-row).
-    -- The pitch line that stood here is deleted, not replaced.
-    -- The empty FontString is kept so title/tab anchor geometry
-    -- cannot shift (builder's call, stated in build notes).
+    -- Subtitle slot (SOP §5; Thaxtin 2026-12-26: functional
+    -- subtitle under title, ALL addons): live spec / follow /
+    -- next point, driven by UI.RefreshSubtitle. Never a pitch.
     local sub = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     sub:SetPoint("TOP", title, "BOTTOM", 0, -2)
     sub:SetText("")
     sub:SetTextColor(1, 0.87, 0.60)
     UI.subtitleLabel = sub
+    UI.RefreshSubtitle()
 
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPLEFT", f, "TOPLEFT", WIN_W - 34, -6)
